@@ -316,6 +316,13 @@
     const rankActive = (s) => (s.paused ? 4 : s.status === 'active' ? 1 : s.status === 'degraded' ? 2 : s.status === 'inactive' ? 3 : 5);
     const rankInactive = (s) => (s.paused ? 4 : s.status === 'inactive' ? 1 : s.status === 'degraded' ? 2 : s.status === 'active' ? 3 : 5);
 
+    const ipToNum = (ip) => {
+      if (!ip) return Number.MAX_SAFE_INTEGER;
+      const parts = String(ip).split('.').map(Number);
+      if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return Number.MAX_SAFE_INTEGER - 1;
+      return ((parts[0] * 256 + parts[1]) * 256 + parts[2]) * 256 + parts[3];
+    };
+
     if (state.sortBy === 'active_first') {
       list = [...list].sort((a, b) => rankActive(a) - rankActive(b) || a.id - b.id);
     } else if (state.sortBy === 'inactive_first') {
@@ -324,6 +331,8 @@
       list = [...list].sort((a, b) => (b.issues?.length || 0) - (a.issues?.length || 0) || rankInactive(a) - rankInactive(b));
     } else if (state.sortBy === 'slowest') {
       list = [...list].sort((a, b) => (b.responseTimeMs || 0) - (a.responseTimeMs || 0));
+    } else if (state.sortBy === 'ip_asc') {
+      list = [...list].sort((a, b) => ipToNum(a.resolvedIp) - ipToNum(b.resolvedIp) || a.name.localeCompare(b.name));
     } else if (state.sortBy === 'name_asc') {
       list = [...list].sort((a, b) => a.name.localeCompare(b.name));
     }
@@ -522,6 +531,19 @@
                 <span class="domain-reg-label">DNS Registration</span>
               </div>
               <span class="domain-reg-value">${regInfo ? escapeHtml(regInfo.short) : 'Checking...'}</span>
+            </div>
+
+            <div class="domain-reg-row">
+              <div class="domain-reg-left">
+                <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+                  <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+                  <line x1="6" y1="6" x2="6.01" y2="6"></line>
+                  <line x1="6" y1="18" x2="6.01" y2="18"></line>
+                </svg>
+                <span class="domain-reg-label">Server IP</span>
+              </div>
+              <span class="domain-reg-value">${site.resolvedIp ? escapeHtml(site.resolvedIp) : 'Resolving...'}</span>
             </div>
 
             <div class="heartbeat-wrap">

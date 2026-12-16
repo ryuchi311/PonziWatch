@@ -165,6 +165,24 @@ async function readBoundedText(response, maxBytes = MAX_BODY_BYTES) {
   return text;
 }
 
+// --- DNS-over-HTTPS IP Lookup (for Cloudflare Workers) ---
+async function lookupResolvedIp(hostname) {
+  if (!hostname) return null;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return hostname;
+  try {
+    const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(hostname)}&type=A`, {
+      headers: { Accept: 'application/dns-json' },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    const ans = (Array.isArray(json.Answer) ? json.Answer : []).find((a) => a && a.type === 1 && a.data);
+    return ans ? String(ans.data) : null;
+  } catch {
+    return null;
+  }
+}
+
 // --- Website & RDAP Checker ---
 async function lookupDomainRegistration(hostname) {
   const rootDomain = extractRootDomain(hostname);
@@ -464,9 +482,10 @@ async function getPublicSettings(db) {
 
 async function checkAndRecordSite(db, site) {
   const settings = await getPublicSettings(db);
-  const [result, regDate] = await Promise.all([
+  const [result, regDate, resolvedIp] = await Promise.all([
     checkWebsite(site.url, settings.requestTimeoutMs),
-    site.domainRegisteredAt ? Promise.resolve(null) : lookupDomainRegistration(site.hostname)
+    site.domainRegisteredAt ? Promise.resolve(null) : lookupDomainRegistration(site.hostname),
+    lookupResolvedIp(site.hostname)
   ]);
 
   const now = result.checkedAt;
@@ -476,20 +495,20 @@ async function checkAndRecordSite(db, site) {
 
   await db.batch([
     db.prepare(`
-      UPDATE sites SET status = ?, is_active = ?, http_status = ?, response_time_ms = ?, final_url = ?,
+      UPDATE sites SET status = ?, is_active = ?, http_status = ?, response_time_ms = ?, resolved_ip = COALESCE(?, resolved_ip), final_url = ?,
       page_title = ?, server_header = ?, ssl_valid = ?, domain_registered_at = COALESCE(?, domain_registered_at),
       issues_json = ?, last_error = ?, last_checked_at = ?, last_status_change_at = ?, updated_at = ?
       WHERE id = ?
     `).bind(
-      result.status, result.isActive ? 1 : 0, result.httpStatus, result.responseTimeMs, result.finalUrl,
+      result.status, result.isActive ? 1 : 0, result.httpStatus, result.responseTimeMs, resolvedIp, result.finalUrl,
       result.pageTitle, result.serverHeader, result.sslValid === null ? null : (result.sslValid ? 1 : 0),
       regDate, issuesJson, result.errorSummary, now, nextChangeAt, now, site.id
     ),
     db.prepare(`
-      INSERT INTO checks (site_id, status, is_active, http_status, response_time_ms, final_url, page_title, ssl_valid, issues_json, error_summary, checked_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO checks (site_id, status, is_active, http_status, response_time_ms, resolved_ip, final_url, page_title, ssl_valid, issues_json, error_summary, checked_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).bind(
-      site.id, result.status, result.isActive ? 1 : 0, result.httpStatus, result.responseTimeMs,
+      site.id, result.status, result.isActive ? 1 : 0, result.httpStatus, result.responseTimeMs, resolvedIp,
       result.finalUrl, result.pageTitle, result.sslValid === null ? null : (result.sslValid ? 1 : 0),
       issuesJson, result.errorSummary, now
     )
