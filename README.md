@@ -50,8 +50,8 @@ node server.js
 
 On first boot, the SQLite database (`data/monitor.db`) is automatically seeded with:
 
-1. `https://www.paqnora.wang/#/register?refid=Q7o8y2H1`
-2. `https://betabot.one/pages/register?ref=61DFC0DF`
-3. `https://phdydo.com/register?code=GE7BJN`
-4. `http://nvidia.519.rest/login/?ref=9067960`
-5. `https://grid-earn.com/register?code=BD829X`
+1. `https://www.paqnora.wang`
+2. `https://betabot.one`
+3. `https://phdydo.com`
+4. `http://nvidia.519.rest`
+5. `https://grid-earn.com`
