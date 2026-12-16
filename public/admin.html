@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PonziWatch Admin — Watchlist Management</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpath d='M16 4l9 4v7c0 6.2-3.9 11.4-9 13-5.1-1.6-9-6.8-9-13V8l9-4z' fill='none' stroke='%236366f1' stroke-width='2.2'/%3E%3Ccircle cx='16' cy='15' r='3.2' fill='%2310b981'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body data-mode="admin">
+  <!-- Dedicated Admin Login Screen (shown when logged out) -->
+  <div id="adminLoginGate" class="admin-gate hidden">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </div>
+          <div>
+            <h2 style="margin:0;font-size:16px;">PonziWatch Admin</h2>
+            <p class="brand-subtitle">Sign in to manage monitored links</p>
+          </div>
+        </div>
+      </div>
+      <form id="loginForm" class="modal-body">
+        <div class="form-group">
+          <label for="loginUsername">Username</label>
+          <input id="loginUsername" name="username" type="text" value="admin" required autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label for="loginPassword">Password</label>
+          <input id="loginPassword" name="password" type="password" placeholder="Enter admin password" required autocomplete="current-password" />
+        </div>
+        <div id="loginError" class="form-error hidden"></div>
+        <div class="hint-box">
+          Default local credentials: <code>admin</code> / <code>admin123</code>
+        </div>
+        <div class="modal-footer" style="justify-content: space-between;">
+          <a class="btn btn-ghost btn-sm" href="/">← Public Viewer</a>
+          <button id="loginSubmitBtn" class="btn btn-primary" type="submit">Sign In</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Dashboard Shell (shown when authenticated) -->
+  <div id="adminAppShell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <circle cx="12" cy="11" r="2.5"></circle>
+              <path d="M12 13.5v3"></path>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title-row">
+              <h1>PonziWatch Admin</h1>
+              <span id="liveBadge" class="live-badge connecting">
+                <span class="pulse-dot"></span>
+                <span id="liveBadgeText">CONNECTING</span>
+              </span>
+            </div>
+            <p class="brand-subtitle">Manage Monitored URLs, Scans &amp; Settings</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <a class="btn btn-ghost btn-sm" href="/" target="_blank" rel="noopener">Public Viewer ↗</a>
+
+          <div class="next-scan-pill" id="nextScanPill">
+            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9"></circle>
+              <polyline points="12 7 12 12 15.5 14"></polyline>
+            </svg>
+            <span id="nextScanText">Auto-check active</span>
+          </div>
+
+          <div class="export-group">
+            <a class="btn btn-ghost btn-sm" href="/api/export?format=csv" download>CSV</a>
+            <a class="btn btn-ghost btn-sm" href="/api/export?format=json" download>JSON</a>
+          </div>
+
+          <button id="themeToggleBtn" class="btn btn-ghost btn-icon" type="button" title="Toggle Dark / Light Theme" aria-label="Toggle theme">
+            <svg id="themeIconSun" class="icon-sm hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+            <svg id="themeIconMoon" class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+
+          <div id="adminToolbar" class="admin-toolbar">
+            <button id="openAddModalBtn" class="btn btn-primary" type="button">
+              <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              <span>Add Links</span>
+            </button>
+            <button id="scanAllBtn" class="btn btn-secondary" type="button">
+              <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+              <span>Scan All</span>
+            </button>
+            <button id="openSettingsBtn" class="btn btn-ghost btn-icon" type="button" title="Monitor Settings">
+              <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
+            <button id="logoutBtn" class="btn btn-ghost btn-sm" type="button">
+              <span id="adminUserLabel">admin</span> · Logout
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <section class="kpi-grid" aria-label="Monitoring summary">
+        <button class="kpi-card kpi-total" type="button" data-kpi-filter="all">
+          <div class="kpi-header"><span class="kpi-label">Monitored Links</span><span class="kpi-dot dot-indigo"></span></div>
+          <div class="kpi-value" id="statTotal">0</div>
+          <div class="kpi-sub" id="statTotalSub">Live watchlist</div>
+        </button>
+        <button class="kpi-card kpi-active" type="button" data-kpi-filter="active">
+          <div class="kpi-header"><span class="kpi-label">Active Online</span><span class="kpi-dot dot-green"></span></div>
+          <div class="kpi-value text-green" id="statActive">0</div>
+          <div class="kpi-sub" id="statActiveSub">Reachable sites</div>
+        </button>
+        <button class="kpi-card kpi-inactive" type="button" data-kpi-filter="inactive">
+          <div class="kpi-header"><span class="kpi-label">Not Active / Down</span><span class="kpi-dot dot-red"></span></div>
+          <div class="kpi-value text-red" id="statInactive">0</div>
+          <div class="kpi-sub" id="statInactiveSub">Offline / DNS / Dead</div>
+        </button>
+        <button class="kpi-card kpi-issues" type="button" data-kpi-filter="issues">
+          <div class="kpi-header"><span class="kpi-label">Sites With Issues</span><span class="kpi-dot dot-amber"></span></div>
+          <div class="kpi-value text-amber" id="statIssues">0</div>
+          <div class="kpi-sub" id="statIssuesSub">SSL, HTTP, DNS, Errors</div>
+        </button>
+        <div class="kpi-card kpi-latency">
+          <div class="kpi-header"><span class="kpi-label">Avg Latency</span><span class="kpi-dot dot-cyan"></span></div>
+          <div class="kpi-value" id="statLatency">—</div>
+          <div class="kpi-sub" id="statIntervalSub">Every 5 min scan</div>
+        </div>
+      </section>
+
+      <section class="toolbar">
+        <div class="toolbar-left">
+          <div class="view-switcher" role="tablist">
+            <button class="view-tab active" data-view="cards" role="tab" aria-selected="true" type="button">Website Cards</button>
+            <button class="view-tab" data-view="incidents" role="tab" aria-selected="false" type="button">
+              Issue &amp; Incident Feed
+              <span id="incidentCountBadge" class="pill-count">0</span>
+            </button>
+          </div>
+          <div class="filter-pills" id="statusFilterPills">
+            <button class="filter-pill active" data-filter="all" type="button">All <span id="cntAll">0</span></button>
+            <button class="filter-pill" data-filter="active" type="button">Active <span id="cntActive">0</span></button>
+            <button class="filter-pill" data-filter="inactive" type="button">Not Active <span id="cntInactive">0</span></button>
+            <button class="filter-pill" data-filter="issues" type="button">Has Issues <span id="cntIssues">0</span></button>
+            <button class="filter-pill" data-filter="paused" type="button">Paused <span id="cntPaused">0</span></button>
+          </div>
+        </div>
+        <div class="toolbar-right">
+          <div class="search-box">
+            <svg class="icon-sm search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="searchInput" type="search" placeholder="Search domain, URL, IP, issue..." autocomplete="off" />
+          </div>
+          <select id="sortSelect" class="select-input" aria-label="Sort websites">
+            <option value="default">Sort: Default</option>
+            <option value="active_first">Active First</option>
+            <option value="inactive_first">Not Active First</option>
+            <option value="issues_first">Most Issues</option>
+            <option value="slowest">Slowest Latency</option>
+            <option value="name_asc">Name (A–Z)</option>
+          </select>
+          <button id="densityToggleBtn" class="btn btn-ghost btn-icon" type="button" title="Toggle Card Grid Density">
+            <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7"></rect>
+              <rect x="14" y="3" width="7" height="7"></rect>
+              <rect x="14" y="14" width="7" height="7"></rect>
+              <rect x="3" y="14" width="7" height="7"></rect>
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <section id="cardsSection">
+        <div id="cardsGrid" class="cards-grid" aria-live="polite"></div>
+        <div id="emptyState" class="empty-state hidden">
+          <h3>No monitored websites match this filter</h3>
+          <p>Try clearing your search or status filter, or click Add Links above.</p>
+          <button id="resetFiltersBtn" class="btn btn-secondary" type="button">Reset Filters</button>
+        </div>
+      </section>
+
+      <section id="incidentsSection" class="hidden">
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2>Live Issue &amp; Status Change Log</h2>
+            <p class="muted">Real-time record of outages, DNS failures, SSL warnings, redirects, and recoveries.</p>
+          </div>
+          <div id="incidentsList" class="incidents-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Add / Bulk Import Links Modal -->
+  <div id="addModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="addModalTitle">
+    <div class="modal modal-md">
+      <div class="modal-header">
+        <h2 id="addModalTitle">Add Websites to Monitor</h2>
+        <button class="btn btn-ghost btn-icon modal-close" data-close-modal="addModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-tabs">
+        <button class="modal-tab active" data-add-tab="single" type="button">Single Link</button>
+        <button class="modal-tab" data-add-tab="bulk" type="button">Bulk Import Links</button>
+      </div>
+      <form id="addSingleForm" class="modal-body">
+        <div class="form-group">
+          <label for="singleUrl">Website URL <span class="req">*</span></label>
+          <input id="singleUrl" type="url" placeholder="https://example-ponzi.com/..." required />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="singleName">Display Name (optional)</label>
+            <input id="singleName" type="text" placeholder="Auto-generated from domain" />
+          </div>
+          <div class="form-group">
+            <label for="singleCategory">Category / Tag</label>
+            <select id="singleCategory">
+              <option value="Suspected Ponzi">Suspected Ponzi</option>
+              <option value="HYIP">HYIP</option>
+              <option value="Crypto Scam">Crypto Scam</option>
+              <option value="Trading Bot">Trading Bot</option>
+              <option value="Task Scam">Task Scam</option>
+              <option value="Impersonation / Ponzi">Impersonation / Ponzi</option>
+              <option value="Cloud Mining">Cloud Mining</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="singleNotes">Admin Notes (optional)</label>
+          <textarea id="singleNotes" rows="2" placeholder="Optional notes..."></textarea>
+        </div>
+        <div id="singleFormError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" data-close-modal="addModal" type="button">Cancel</button>
+          <button id="singleSubmitBtn" class="btn btn-primary" type="submit">Add &amp; Monitor Now</button>
+        </div>
+      </form>
+      <form id="addBulkForm" class="modal-body hidden">
+        <div class="form-group">
+          <div class="label-row">
+            <label for="bulkUrls">Paste Multiple URLs (one per line or mixed text) <span class="req">*</span></label>
+            <span id="bulkUrlCounter" class="badge-muted">0 links detected</span>
+          </div>
+          <textarea id="bulkUrls" class="mono-textarea" rows="7" placeholder="https://site-one.example/...&#10;https://site-two.example/..." required></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="bulkCategory">Category for All</label>
+            <select id="bulkCategory">
+              <option value="Suspected Ponzi">Suspected Ponzi</option>
+              <option value="HYIP">HYIP</option>
+              <option value="Crypto Scam">Crypto Scam</option>
+              <option value="Trading Bot">Trading Bot</option>
+              <option value="Task Scam">Task Scam</option>
+              <option value="Impersonation / Ponzi">Impersonation / Ponzi</option>
+              <option value="Cloud Mining">Cloud Mining</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="bulkNotes">Shared Note (optional)</label>
+            <input id="bulkNotes" type="text" placeholder="Optional batch note" />
+          </div>
+        </div>
+        <div id="bulkResultBox" class="bulk-result hidden"></div>
+        <div id="bulkFormError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" data-close-modal="addModal" type="button">Close</button>
+          <button id="bulkSubmitBtn" class="btn btn-primary" type="submit">Import &amp; Start Monitoring</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Site Modal -->
+  <div id="editModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal modal-md">
+      <div class="modal-header">
+        <h2 id="editModalTitle">Edit Monitored Website</h2>
+        <button class="btn btn-ghost btn-icon modal-close" data-close-modal="editModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="editSiteForm" class="modal-body">
+        <input id="editSiteId" type="hidden" />
+        <div class="form-group">
+          <label for="editUrl">Website URL <span class="req">*</span></label>
+          <input id="editUrl" type="url" required />
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="editName">Display Name</label>
+            <input id="editName" type="text" required />
+          </div>
+          <div class="form-group">
+            <label for="editCategory">Category / Tag</label>
+            <select id="editCategory">
+              <option value="Suspected Ponzi">Suspected Ponzi</option>
+              <option value="HYIP">HYIP</option>
+              <option value="Crypto Scam">Crypto Scam</option>
+              <option value="Trading Bot">Trading Bot</option>
+              <option value="Task Scam">Task Scam</option>
+              <option value="Impersonation / Ponzi">Impersonation / Ponzi</option>
+              <option value="Cloud Mining">Cloud Mining</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="editNotes">Admin Notes</label>
+          <textarea id="editNotes" rows="3"></textarea>
+        </div>
+        <label class="checkbox-row">
+          <input id="editPaused" type="checkbox" />
+          <span>Pause automatic monitoring for this website</span>
+        </label>
+        <div id="editFormError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" data-close-modal="editModal" type="button">Cancel</button>
+          <button id="editSubmitBtn" class="btn btn-primary" type="submit">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal modal-md">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle">Monitoring &amp; Admin Settings</h2>
+        <button class="btn btn-ghost btn-icon modal-close" data-close-modal="settingsModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <form id="settingsForm" class="modal-body">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="settingInterval">Auto-Scan Interval (seconds)</label>
+            <input id="settingInterval" type="number" min="15" max="3600" step="5" required />
+            <small class="field-hint">Default 300s (5 minutes).</small>
+          </div>
+          <div class="form-group">
+            <label for="settingTimeout">Request Timeout (ms)</label>
+            <input id="settingTimeout" type="number" min="3000" max="25000" step="500" required />
+            <small class="field-hint">Max wait per website probe.</small>
+          </div>
+        </div>
+        <hr class="divider" />
+        <div class="section-subhead">Change Admin Password (optional)</div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="settingCurrentPass">Current Password</label>
+            <input id="settingCurrentPass" type="password" autocomplete="current-password" />
+          </div>
+          <div class="form-group">
+            <label for="settingNewPass">New Password</label>
+            <input id="settingNewPass" type="password" minlength="6" autocomplete="new-password" placeholder="Min 6 characters" />
+          </div>
+        </div>
+        <div id="settingsError" class="form-error hidden"></div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" data-close-modal="settingsModal" type="button">Cancel</button>
+          <button id="settingsSubmitBtn" class="btn btn-primary" type="submit">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Site Details & Diagnostics Modal -->
+  <div id="detailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <div class="detail-title-wrap">
+          <h2 id="detailModalTitle">Site Diagnostics</h2>
+          <span id="detailStatusBadge"></span>
+        </div>
+        <button class="btn btn-ghost btn-icon modal-close" data-close-modal="detailModal" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div id="detailModalBody" class="modal-body detail-body">
+        <div class="loading-box">Loading diagnostics...</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

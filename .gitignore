@@ -1,0 +1,12 @@
+# Runtime SQLite database (contains local sessions & admin password hash)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Environment & local files
+.env
+.env.local
+node_modules/
+.DS_Store
+Thumbs.db

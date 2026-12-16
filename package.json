@@ -1,0 +1,13 @@
+{
+  "name": "ponzi-scheme-list-monitor",
+  "version": "1.0.0",
+  "description": "Live website status & issue monitoring dashboard for suspected Ponzi scheme URLs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}
