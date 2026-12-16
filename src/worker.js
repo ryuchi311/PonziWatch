@@ -639,25 +639,43 @@ export default {
       const body = await request.json().catch(() => ({}));
       const username = String(body.username || '').trim();
       const password = String(body.password || '');
-      const uRow = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('admin_username').first();
-      const pRow = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('admin_password_hash').first();
-      const expectedUser = env.ADMIN_USER || uRow?.value || 'admin';
-      let passOk = await verifyPassword(password, pRow?.value || '');
-      if (!passOk && env.ADMIN_PASSWORD) {
+
+      const envSuperUser = env.SUPER_ADMIN_USER || env.ADMIN_USER || '';
+      const envSuperPass = env.SUPER_ADMIN_PASSWORD || env.ADMIN_PASSWORD || '';
+
+      let authOk = false;
+      let role = 'admin';
+
+      if (envSuperPass) {
+        // Strict Super Admin authentication via Cloudflare Environment Variables / Secrets
+        const expectedUser = envSuperUser || 'admin';
         const a = new TextEncoder().encode(password);
-        const b = new TextEncoder().encode(String(env.ADMIN_PASSWORD));
-        passOk = constantTimeEqual(a, b);
+        const b = new TextEncoder().encode(String(envSuperPass));
+        if (username === expectedUser && constantTimeEqual(a, b)) {
+          authOk = true;
+          role = 'superadmin';
+        }
+      } else {
+        // Local / unconfigured fallback using D1 stored password hash
+        const uRow = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('admin_username').first();
+        const pRow = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('admin_password_hash').first();
+        const expectedUser = uRow?.value || 'admin';
+        if (username === expectedUser && (await verifyPassword(password, pRow?.value || ''))) {
+          authOk = true;
+        }
       }
-      if (username !== expectedUser || !passOk) {
-        return jsonRes({ error: 'Invalid username or password' }, 401);
+
+      if (!authOk) {
+        return jsonRes({ error: 'Invalid Super Admin credentials' }, 401);
       }
+
       const token = randomTokenHex(32);
       const now = new Date();
       const expires = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
       await db.prepare('INSERT INTO sessions (token, username, created_at, expires_at) VALUES (?, ?, ?, ?)')
         .bind(token, username, now.toISOString(), expires.toISOString()).run();
       const cookie = `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${7 * 24 * 60 * 60}`;
-      return jsonRes({ authenticated: true, username }, 200, { 'Set-Cookie': cookie });
+      return jsonRes({ authenticated: true, username, role }, 200, { 'Set-Cookie': cookie });
     }
 
     if (method === 'POST' && pathname === '/api/auth/logout') {
