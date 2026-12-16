@@ -575,11 +575,6 @@ export default {
     const url = new URL(request.url);
     const { pathname, searchParams } = url;
 
-    // Serve /admin cleanly from static assets
-    if (pathname === '/admin' || pathname === '/admin/') {
-      return env.ASSETS.fetch(new Request(new URL('/admin.html', request.url), request));
-    }
-
     if (!pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
     }
