@@ -627,7 +627,14 @@ export default {
       const password = String(body.password || '');
       const uRow = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('admin_username').first();
       const pRow = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('admin_password_hash').first();
-      if (username !== (uRow?.value || 'admin') || !(await verifyPassword(password, pRow?.value || ''))) {
+      const expectedUser = env.ADMIN_USER || uRow?.value || 'admin';
+      let passOk = await verifyPassword(password, pRow?.value || '');
+      if (!passOk && env.ADMIN_PASSWORD) {
+        const a = new TextEncoder().encode(password);
+        const b = new TextEncoder().encode(String(env.ADMIN_PASSWORD));
+        passOk = constantTimeEqual(a, b);
+      }
+      if (username !== expectedUser || !passOk) {
         return jsonRes({ error: 'Invalid username or password' }, 401);
       }
       const token = randomTokenHex(32);
