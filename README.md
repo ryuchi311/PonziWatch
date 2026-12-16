@@ -46,6 +46,19 @@ $env:ADMIN_PASSWORD = "your-strong-password"
 node server.js
 ```
 
+## Deploy to Cloudflare (GitHub Integration)
+
+This repository is pre-configured for **Cloudflare Workers + D1 + Cron Triggers** via [wrangler.jsonc](wrangler.jsonc) and [src/worker.js](src/worker.js).
+
+1. In the **Cloudflare Dashboard**, go to **Storage & Databases → D1 SQL Database** and create a database named `ponziwatch-db`.
+2. Go to **Workers & Pages → Create → Import a repository** and select `ryuchi311/PonziWatch`.
+   - **Build command**: *(leave blank)*
+   - **Deploy command**: `npx wrangler deploy`
+3. In your Worker's **Settings → Bindings**, bind your `ponziwatch-db` D1 database to the variable name `DB`.
+4. *(Recommended)* In **Settings → Variables and Secrets**, add `ADMIN_PASSWORD` as a Secret so your `/admin` console uses a strong password.
+
+Tables and initial watchlist entries are created automatically on first load, and Cloudflare Cron Triggers (`*/5 * * * *`) scan all monitored links every 5 minutes.
+
 ## Preloaded Watchlist
 
 On first boot, the SQLite database (`data/monitor.db`) is automatically seeded with:

@@ -806,10 +806,30 @@
     }
   }
 
-  // Real-time SSE connection
+  // Real-time SSE connection (with calm polling fallback on Cloudflare Workers)
   function connectSSE() {
     const badge = $('liveBadge');
     const badgeText = $('liveBadgeText');
+
+    fetch('/api/events', { method: 'GET', credentials: 'same-origin' })
+      .then((res) => {
+        if (res.status === 204) {
+          // Cloudflare Workers mode: calm 30s background refresh
+          if (badge) badge.className = 'live-badge';
+          if (badgeText) badgeText.textContent = 'LIVE';
+          setInterval(() => {
+            if (!document.hidden) loadDashboard();
+          }, 30000);
+          return;
+        }
+        // Cancel probe stream and open native EventSource for local Node server
+        try { res.body?.cancel(); } catch {}
+        startEventSource(badge, badgeText);
+      })
+      .catch(() => startEventSource(badge, badgeText));
+  }
+
+  function startEventSource(badge, badgeText) {
     const es = new EventSource('/api/events');
 
     es.addEventListener('connected', (e) => {
