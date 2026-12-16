@@ -1182,6 +1182,7 @@
       $('settingsError').classList.add('hidden');
       $('settingInterval').value = state.settings.checkIntervalSec;
       $('settingTimeout').value = state.settings.requestTimeoutMs;
+      if ($('settingRetention')) $('settingRetention').value = state.settings.retentionDays || 180;
       $('settingCurrentPass').value = '';
       $('settingNewPass').value = '';
       openModal('settingsModal');
@@ -1195,7 +1196,8 @@
       try {
         const payload = {
           checkIntervalSec: Number($('settingInterval').value),
-          requestTimeoutMs: Number($('settingTimeout').value)
+          requestTimeoutMs: Number($('settingTimeout').value),
+          retentionDays: $('settingRetention') ? Number($('settingRetention').value) : 180
         };
         const newPass = $('settingNewPass').value;
         if (newPass) {

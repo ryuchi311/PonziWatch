@@ -196,6 +196,7 @@ class MonitorDB {
     this._setSettingIfMissing('admin_password_hash', hashPassword(defaultPass));
     this._setSettingIfMissing('check_interval_sec', '300');
     this._setSettingIfMissing('request_timeout_ms', '10000');
+    this._setSettingIfMissing('retention_days', '180');
     this._setSettingIfMissing('seeded', '0');
 
     const seeded = this.getSetting('seeded');
@@ -231,8 +232,9 @@ class MonitorDB {
 
   getPublicSettings() {
     return {
-      checkIntervalSec: Number(this.getSetting('check_interval_sec', '60')),
+      checkIntervalSec: Number(this.getSetting('check_interval_sec', '300')),
       requestTimeoutMs: Number(this.getSetting('request_timeout_ms', '10000')),
+      retentionDays: Number(this.getSetting('retention_days', '180')),
       adminUsername: this.getSetting('admin_username', 'admin')
     };
   }
@@ -275,6 +277,13 @@ class MonitorDB {
   deleteSession(token) {
     if (!token) return;
     this.db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  }
+
+  pruneOldData() {
+    const days = Math.max(1, Number(this.getSetting('retention_days', '180')) || 180);
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    this.db.prepare('DELETE FROM checks WHERE checked_at < ?').run(cutoff);
+    this.db.prepare('DELETE FROM incidents WHERE created_at < ?').run(cutoff);
   }
 
   pruneExpiredSessions() {
@@ -546,13 +555,8 @@ class MonitorDB {
       now
     );
 
-    // Keep latest 80 checks per site
-    this.db.prepare(`
-      DELETE FROM checks
-      WHERE site_id = ? AND id NOT IN (
-        SELECT id FROM checks WHERE site_id = ? ORDER BY id DESC LIMIT 80
-      )
-    `).run(siteId, siteId);
+    // Prune check history & incidents older than retention_days (default 180 days / 6 months)
+    this.pruneOldData();
 
     // Log meaningful incident events
     const prevIssues = (() => {
@@ -622,12 +626,6 @@ class MonitorDB {
         now
       );
     }
-
-    // Keep latest 300 incidents globally
-    this.db.prepare(`
-      DELETE FROM incidents
-      WHERE id NOT IN (SELECT id FROM incidents ORDER BY id DESC LIMIT 300)
-    `).run();
 
     return this.getSiteById(siteId);
   }

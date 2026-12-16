@@ -367,6 +367,7 @@ async function ensureSchema(env) {
       db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').bind('admin_password_hash', passHash),
       db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').bind('check_interval_sec', '300'),
       db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').bind('request_timeout_ms', '10000'),
+      db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').bind('retention_days', '180'),
       db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').bind('seeded', '1')
     ]);
 
@@ -456,6 +457,7 @@ async function getPublicSettings(db) {
   return {
     checkIntervalSec: Number(map.check_interval_sec || 300),
     requestTimeoutMs: Number(map.request_timeout_ms || 10000),
+    retentionDays: Number(map.retention_days || 180),
     adminUsername: map.admin_username || 'admin'
   };
 }
@@ -509,6 +511,17 @@ async function checkAndRecordSite(db, site) {
   return getSiteById(db, site.id);
 }
 
+async function pruneOldData(db) {
+  const settings = await getPublicSettings(db);
+  const days = Math.max(1, settings.retentionDays || 180);
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  await db.batch([
+    db.prepare('DELETE FROM checks WHERE checked_at < ?').bind(cutoff),
+    db.prepare('DELETE FROM incidents WHERE created_at < ?').bind(cutoff),
+    db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(new Date().toISOString())
+  ]);
+}
+
 async function scanAllSites(db) {
   const sites = (await getAllSites(db)).filter((s) => !s.paused);
   for (const site of sites) {
@@ -518,6 +531,7 @@ async function scanAllSites(db) {
       console.error(`Scan failed for site #${site.id}:`, err);
     }
   }
+  await pruneOldData(db);
 }
 
 // --- HTTP helpers ---
@@ -724,6 +738,11 @@ export default {
       if (body.requestTimeoutMs !== undefined) {
         await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
           .bind('request_timeout_ms', String(Math.max(3000, Math.min(25000, Number(body.requestTimeoutMs) || 10000)))).run();
+      }
+      if (body.retentionDays !== undefined) {
+        await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+          .bind('retention_days', String(Math.max(7, Math.min(3650, Number(body.retentionDays) || 180)))).run();
+        await pruneOldData(db);
       }
       if (body.newPassword) {
         const pRow = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('admin_password_hash').first();

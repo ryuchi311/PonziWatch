@@ -137,6 +137,7 @@ class MonitorScheduler {
     } finally {
       this.isScanningAll = false;
       this.db.pruneExpiredSessions();
+      this.db.pruneOldData();
       this._emit('scan_completed', {
         reason,
         summary: this.db.getSummaryStats(),

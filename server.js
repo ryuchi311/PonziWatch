@@ -436,6 +436,15 @@ async function handleApi(req, res, urlObj) {
       db.setSetting('request_timeout_ms', String(ms));
     }
 
+    if (body.retentionDays !== undefined) {
+      const days = Math.round(Number(body.retentionDays));
+      if (!Number.isFinite(days) || days < 7 || days > 3650) {
+        return sendJson(res, 400, { error: 'Retention must be between 7 and 3650 days' });
+      }
+      db.setSetting('retention_days', String(days));
+      db.pruneOldData();
+    }
+
     if (body.newPassword !== undefined && String(body.newPassword).length > 0) {
       const username = db.getSetting('admin_username', 'admin');
       if (!db.verifyAdminCredentials(username, body.currentPassword || '')) {

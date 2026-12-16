@@ -378,6 +378,11 @@
             <small class="field-hint">Max wait per website probe.</small>
           </div>
         </div>
+        <div class="form-group">
+          <label for="settingRetention">Database Retention (days)</label>
+          <input id="settingRetention" type="number" min="7" max="3650" step="1" required />
+          <small class="field-hint">Default 180 days (6 months). Older check history &amp; incidents are pruned automatically.</small>
+        </div>
         <hr class="divider" />
         <div class="section-subhead">Change Admin Password (optional)</div>
         <div class="form-row">
