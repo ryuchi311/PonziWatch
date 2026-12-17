@@ -89,11 +89,24 @@
     }, 3400);
   }
 
+  // Persistent unique device ID for voting
+  function getDeviceId() {
+    let id = localStorage.getItem('psl_device_id');
+    if (!id || id.length < 16) {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('psl_device_id', id);
+    }
+    return id;
+  }
+
   async function api(url, options = {}) {
     const opts = {
       credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
+        'X-Device-Id': getDeviceId(),
         ...(options.headers || {})
       },
       ...options
@@ -562,9 +575,15 @@
           </div>
 
           <div class="card-footer">
-            <div class="card-meta">
-              <span title="${escapeHtml(formatDateTime(site.lastCheckedAt))}">Checked ${formatRelativeTime(site.lastCheckedAt)}</span>
-              ${site.resolvedIp ? `<span class="ip-chip" title="Resolved IP Address">${escapeHtml(site.resolvedIp)}</span>` : ''}
+            <div class="vote-group">
+              <button class="vote-btn vote-up${site.votes?.userVote === 'up' ? ' voted' : ''}" data-action="vote" data-vote="up" data-id="${site.id}" type="button" title="Vote Paying / Legit (1 vote per device & IP)" ${site.votes?.userVote ? 'disabled' : ''}>
+                <span>👍</span>
+                <span>${site.votes?.up ?? 0}</span>
+              </button>
+              <button class="vote-btn vote-down${site.votes?.userVote === 'down' ? ' voted' : ''}" data-action="vote" data-vote="down" data-id="${site.id}" type="button" title="Vote Scam / Not Paying (1 vote per device & IP)" ${site.votes?.userVote ? 'disabled' : ''}>
+                <span>👎</span>
+                <span>${site.votes?.down ?? 0}</span>
+              </button>
             </div>
             <div class="card-actions">
               <button class="btn btn-secondary btn-sm" data-action="inspect" data-id="${site.id}" type="button">Details</button>
@@ -1360,6 +1379,25 @@
           showToast('URL copied to clipboard', 'success');
         } catch {
           showToast('Unable to copy URL', 'error');
+        }
+        return;
+      }
+
+      if (action === 'vote') {
+        const vote = btn.dataset.vote;
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/sites/${id}/vote`, {
+            method: 'POST',
+            body: JSON.stringify({ vote, deviceId: getDeviceId() })
+          });
+          const site = state.sites.find((s) => s.id === id);
+          if (site && res.votes) site.votes = res.votes;
+          renderCards();
+          showToast('Vote recorded', 'success');
+        } catch (err) {
+          showToast(err.message, 'warning');
+          loadDashboard();
         }
         return;
       }

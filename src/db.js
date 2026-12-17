@@ -178,6 +178,18 @@ class MonitorDB {
       );
 
       CREATE INDEX IF NOT EXISTS idx_incidents_time ON incidents(id DESC);
+
+      CREATE TABLE IF NOT EXISTS votes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        site_id INTEGER NOT NULL,
+        vote TEXT NOT NULL,
+        ip_hash TEXT NOT NULL,
+        device_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(site_id, ip_hash),
+        UNIQUE(site_id, device_hash),
+        FOREIGN KEY (site_id) REFERENCES sites(id) ON DELETE CASCADE
+      );
     `);
 
     // Safe migration for existing databases
@@ -430,14 +442,51 @@ class MonitorDB {
     return this._hydrateSite(row, checks);
   }
 
-  getAllSites() {
+  getVoteMap(ipHash = '', deviceHash = '') {
+    const counts = this.db.prepare(
+      `SELECT site_id, SUM(CASE WHEN vote = 'up' THEN 1 ELSE 0 END) AS up_cnt, SUM(CASE WHEN vote = 'down' THEN 1 ELSE 0 END) AS down_cnt FROM votes GROUP BY site_id`
+    ).all();
+    const map = {};
+    for (const r of counts) {
+      map[r.site_id] = { up: Number(r.up_cnt || 0), down: Number(r.down_cnt || 0), userVote: null };
+    }
+    if (ipHash || deviceHash) {
+      const mine = this.db.prepare('SELECT site_id, vote FROM votes WHERE ip_hash = ? OR device_hash = ?').all(ipHash, deviceHash);
+      for (const r of mine) {
+        if (!map[r.site_id]) map[r.site_id] = { up: 0, down: 0, userVote: null };
+        map[r.site_id].userVote = r.vote;
+      }
+    }
+    return map;
+  }
+
+  castVote(siteId, vote, ipHash, deviceHash) {
+    const existing = this.db.prepare(
+      'SELECT id, vote FROM votes WHERE site_id = ? AND (ip_hash = ? OR device_hash = ?)'
+    ).get(siteId, ipHash, deviceHash);
+    if (existing) {
+      const err = new Error('You already voted on this site from this device or IP');
+      err.code = 'ALREADY_VOTED';
+      err.existingVote = existing.vote;
+      throw err;
+    }
+    this.db.prepare(
+      'INSERT INTO votes (site_id, vote, ip_hash, device_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(siteId, vote, ipHash, deviceHash, new Date().toISOString());
+    return this.getVoteMap(ipHash, deviceHash)[siteId] || { up: 0, down: 0, userVote: vote };
+  }
+
+  getAllSites(ipHash = '', deviceHash = '') {
     const rows = this.db.prepare('SELECT * FROM sites ORDER BY id ASC').all();
+    const voteMap = this.getVoteMap(ipHash, deviceHash);
     const checksStmt = this.db.prepare(
       'SELECT id, status, is_active, http_status, response_time_ms, error_summary, checked_at FROM checks WHERE site_id = ? ORDER BY id DESC LIMIT 25'
     );
     return rows.map((row) => {
       const checks = checksStmt.all(row.id);
-      return this._hydrateSite(row, checks);
+      const hydrated = this._hydrateSite(row, checks);
+      hydrated.votes = voteMap[row.id] || { up: 0, down: 0, userVote: null };
+      return hydrated;
     });
   }
 

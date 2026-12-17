@@ -3,6 +3,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { MonitorDB } = require('./src/db');
 const { MonitorScheduler } = require('./src/scheduler');
 
@@ -200,11 +201,33 @@ async function handleApi(req, res, urlObj) {
     return;
   }
 
+function sha256(str) {
+  return crypto.createHash('sha256').update(String(str)).digest('hex');
+}
+
+function getClientVoteHashes(req, bodyDeviceId = '') {
+  const ip = (req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown')
+    .toString()
+    .split(',')[0]
+    .trim();
+  const cookies = parseCookies(req);
+  let deviceId = String(bodyDeviceId || req.headers['x-device-id'] || cookies.psl_device || '').trim();
+  if (!deviceId || deviceId.length < 8) {
+    deviceId = crypto.randomBytes(16).toString('hex');
+  }
+  return {
+    deviceId,
+    ipHash: sha256(`ip:${ip}`),
+    deviceHash: sha256(`dev:${deviceId}`)
+  };
+}
+
   // Dashboard snapshot
   if (method === 'GET' && pathname === '/api/dashboard') {
     const session = getAuthSession(req);
+    const { ipHash, deviceHash } = getClientVoteHashes(req);
     return sendJson(res, 200, {
-      sites: db.getAllSites(),
+      sites: db.getAllSites(ipHash, deviceHash),
       summary: db.getSummaryStats(),
       incidents: db.getRecentIncidents(40),
       settings: db.getPublicSettings(),
@@ -466,12 +489,30 @@ async function handleApi(req, res, urlObj) {
     });
   }
 
-  // Single site routes: /api/sites/:id, /api/sites/:id/check, /api/sites/:id/logo
-  const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo)?$/);
+  // Single site routes: /api/sites/:id, /api/sites/:id/check, /api/sites/:id/logo, /api/sites/:id/vote
+  const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo|\/vote)?$/);
   if (siteMatch) {
     const siteId = Number(siteMatch[1]);
     const subAction = siteMatch[2] || '';
     const isCheckAction = subAction === '/check';
+
+    if (subAction === '/vote' && method === 'POST') {
+      const body = await readJsonBody(req);
+      const vote = body.vote === 'up' || body.vote === 'down' ? body.vote : null;
+      if (!vote) return sendJson(res, 400, { error: 'Vote must be "up" or "down"' });
+      const { deviceId, ipHash, deviceHash } = getClientVoteHashes(req, body.deviceId);
+      try {
+        const votes = db.castVote(siteId, vote, ipHash, deviceHash);
+        const cookie = `psl_device=${encodeURIComponent(deviceId)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${365 * 24 * 60 * 60}`;
+        return sendJson(res, 200, { ok: true, siteId, votes }, { 'Set-Cookie': cookie });
+      } catch (err) {
+        if (err.code === 'ALREADY_VOTED') {
+          const votes = db.getVoteMap(ipHash, deviceHash)[siteId] || { up: 0, down: 0, userVote: err.existingVote };
+          return sendJson(res, 409, { error: err.message, votes });
+        }
+        return sendJson(res, 400, { error: err.message });
+      }
+    }
 
     if (subAction === '/logo' && method === 'GET') {
       const row = db.db.prepare('SELECT hostname, logo_url, custom_logo FROM sites WHERE id = ?').get(siteId);

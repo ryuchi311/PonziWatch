@@ -60,6 +60,11 @@ async function verifyPassword(password, stored) {
   return constantTimeEqual(a, b);
 }
 
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(str)));
+  return toHex(new Uint8Array(buf));
+}
+
 function randomTokenHex(len = 32) {
   return toHex(crypto.getRandomValues(new Uint8Array(len)));
 }
@@ -412,6 +417,16 @@ async function ensureSchema(env) {
     db.prepare(`CREATE TABLE IF NOT EXISTS incidents (
       id INTEGER PRIMARY KEY AUTOINCREMENT, site_id INTEGER NOT NULL, site_name TEXT NOT NULL, site_url TEXT NOT NULL,
       event_type TEXT NOT NULL, severity TEXT NOT NULL, summary TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS votes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      site_id INTEGER NOT NULL,
+      vote TEXT NOT NULL,
+      ip_hash TEXT NOT NULL,
+      device_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(site_id, ip_hash),
+      UNIQUE(site_id, device_hash)
     )`)
   ]);
 
@@ -496,7 +511,28 @@ function hydrateSite(row, recentChecks = []) {
   };
 }
 
-async function getAllSites(db) {
+async function getVoteMap(db, ipHash, deviceHash) {
+  const { results: counts } = await db
+    .prepare(`SELECT site_id, SUM(CASE WHEN vote = 'up' THEN 1 ELSE 0 END) AS up_cnt, SUM(CASE WHEN vote = 'down' THEN 1 ELSE 0 END) AS down_cnt FROM votes GROUP BY site_id`)
+    .all();
+  const map = {};
+  for (const r of counts) {
+    map[r.site_id] = { up: Number(r.up_cnt || 0), down: Number(r.down_cnt || 0), userVote: null };
+  }
+  if (ipHash || deviceHash) {
+    const { results: mine } = await db
+      .prepare('SELECT site_id, vote FROM votes WHERE ip_hash = ? OR device_hash = ?')
+      .bind(ipHash || '', deviceHash || '')
+      .all();
+    for (const r of mine) {
+      if (!map[r.site_id]) map[r.site_id] = { up: 0, down: 0, userVote: null };
+      map[r.site_id].userVote = r.vote;
+    }
+  }
+  return map;
+}
+
+async function getAllSites(db, voteMap = {}) {
   const { results: rows } = await db.prepare('SELECT * FROM sites ORDER BY id ASC').all();
   const sites = [];
   for (const row of rows) {
@@ -504,7 +540,10 @@ async function getAllSites(db) {
       .prepare('SELECT id, status, is_active, http_status, response_time_ms, error_summary, checked_at FROM checks WHERE site_id = ? ORDER BY id DESC LIMIT 25')
       .bind(row.id)
       .all();
-    sites.push(hydrateSite(row, checks));
+    const hydrated = hydrateSite(row, checks);
+    const v = voteMap[row.id] || { up: 0, down: 0, userVote: null };
+    hydrated.votes = v;
+    sites.push(hydrated);
   }
   return sites;
 }
@@ -663,8 +702,14 @@ export default {
     }
 
     if (method === 'GET' && pathname === '/api/dashboard') {
+      const clientIp = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+      const clientDevice = request.headers.get('X-Device-Id') || getCookie(request, 'psl_device') || '';
+      const ipHash = await sha256Hex(`ip:${clientIp}`);
+      const deviceHash = clientDevice ? await sha256Hex(`dev:${clientDevice}`) : '';
+      const voteMap = await getVoteMap(db, ipHash, deviceHash);
+
       const [sites, settings, session, incRes] = await Promise.all([
-        getAllSites(db),
+        getAllSites(db, voteMap),
         getPublicSettings(db),
         getAuthSession(request, db),
         db.prepare('SELECT * FROM incidents ORDER BY id DESC LIMIT 40').all()
@@ -847,11 +892,50 @@ export default {
       return jsonRes({ settings, scheduler: { isScanningAll: false, checkingSiteIds: [], intervalSec: settings.checkIntervalSec, nextScanAt: null } });
     }
 
-    const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo)?$/);
+    const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo|\/vote)?$/);
     if (siteMatch) {
       const siteId = Number(siteMatch[1]);
       const subAction = siteMatch[2] || '';
       const isCheck = subAction === '/check';
+
+      if (subAction === '/vote' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const vote = body.vote === 'up' || body.vote === 'down' ? body.vote : null;
+        if (!vote) return jsonRes({ error: 'Vote must be "up" or "down"' }, 400);
+
+        const clientIp = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+        let deviceId = String(body.deviceId || request.headers.get('X-Device-Id') || getCookie(request, 'psl_device') || '').trim();
+        if (!deviceId || deviceId.length < 8) {
+          deviceId = randomTokenHex(16);
+        }
+        const ipHash = await sha256Hex(`ip:${clientIp}`);
+        const deviceHash = await sha256Hex(`dev:${deviceId}`);
+
+        const existing = await db
+          .prepare('SELECT id, vote FROM votes WHERE site_id = ? AND (ip_hash = ? OR device_hash = ?)')
+          .bind(siteId, ipHash, deviceHash)
+          .first();
+
+        if (existing) {
+          const vMap = await getVoteMap(db, ipHash, deviceHash);
+          return jsonRes(
+            { error: 'You already voted on this site from this device or IP', votes: vMap[siteId] || { up: 0, down: 0, userVote: existing.vote } },
+            409
+          );
+        }
+
+        try {
+          await db.prepare('INSERT INTO votes (site_id, vote, ip_hash, device_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+            .bind(siteId, vote, ipHash, deviceHash, new Date().toISOString())
+            .run();
+        } catch {
+          return jsonRes({ error: 'You already voted on this site from this device or IP' }, 409);
+        }
+
+        const vMap = await getVoteMap(db, ipHash, deviceHash);
+        const cookie = `psl_device=${encodeURIComponent(deviceId)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${365 * 24 * 60 * 60}`;
+        return jsonRes({ ok: true, siteId, votes: vMap[siteId] || { up: 0, down: 0, userVote: vote } }, 200, { 'Set-Cookie': cookie });
+      }
 
       if (subAction === '/logo' && method === 'GET') {
         const rawRow = await db.prepare('SELECT url, final_url, logo_url, custom_logo FROM sites WHERE id = ?').bind(siteId).first();
