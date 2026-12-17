@@ -48,7 +48,7 @@
                 <span id="liveBadgeText">CONNECTING</span>
               </span>
             </div>
-            <p class="brand-subtitle">Live Website Status &amp; Issue Monitor for Suspected Ponzi URLs</p>
+            <p class="brand-subtitle">Live Site Status</p>
           </div>
         </div>
 
@@ -58,7 +58,7 @@
               <circle cx="12" cy="12" r="9"></circle>
               <polyline points="12 7 12 12 15.5 14"></polyline>
             </svg>
-            <span id="nextScanText">Auto-scan active</span>
+            <span id="nextScanText">Every 5 min</span>
           </div>
 
           <div class="export-group">
@@ -95,47 +95,47 @@
       <section class="kpi-grid" aria-label="Monitoring summary">
         <button class="kpi-card kpi-total" type="button" data-kpi-filter="all">
           <div class="kpi-header">
-            <span class="kpi-label">Monitored Links</span>
+            <span class="kpi-label">Tracked</span>
             <span class="kpi-dot dot-indigo"></span>
           </div>
           <div class="kpi-value" id="statTotal">0</div>
-          <div class="kpi-sub" id="statTotalSub">Live watchlist</div>
+          <div class="kpi-sub" id="statTotalSub">Watchlist</div>
         </button>
 
         <button class="kpi-card kpi-active" type="button" data-kpi-filter="active">
           <div class="kpi-header">
-            <span class="kpi-label">Active Online</span>
+            <span class="kpi-label">Active</span>
             <span class="kpi-dot dot-green"></span>
           </div>
           <div class="kpi-value text-green" id="statActive">0</div>
-          <div class="kpi-sub" id="statActiveSub">Reachable sites</div>
+          <div class="kpi-sub" id="statActiveSub">Online</div>
         </button>
 
         <button class="kpi-card kpi-inactive" type="button" data-kpi-filter="inactive">
           <div class="kpi-header">
-            <span class="kpi-label">Not Active / Down</span>
+            <span class="kpi-label">Down</span>
             <span class="kpi-dot dot-red"></span>
           </div>
           <div class="kpi-value text-red" id="statInactive">0</div>
-          <div class="kpi-sub" id="statInactiveSub">Offline / DNS / Dead</div>
+          <div class="kpi-sub" id="statInactiveSub">Unreachable</div>
         </button>
 
         <button class="kpi-card kpi-issues" type="button" data-kpi-filter="issues">
           <div class="kpi-header">
-            <span class="kpi-label">Sites With Issues</span>
+            <span class="kpi-label">Issues</span>
             <span class="kpi-dot dot-amber"></span>
           </div>
           <div class="kpi-value text-amber" id="statIssues">0</div>
-          <div class="kpi-sub" id="statIssuesSub">SSL, HTTP, DNS, Errors</div>
+          <div class="kpi-sub" id="statIssuesSub">Warnings &amp; errors</div>
         </button>
 
         <div class="kpi-card kpi-latency">
           <div class="kpi-header">
-            <span class="kpi-label">Avg Latency</span>
+            <span class="kpi-label">Avg Speed</span>
             <span class="kpi-dot dot-cyan"></span>
           </div>
           <div class="kpi-value" id="statLatency">—</div>
-          <div class="kpi-sub" id="statIntervalSub">Every 60s scan</div>
+          <div class="kpi-sub" id="statIntervalSub">Every 5 min</div>
         </div>
       </section>
 
@@ -144,10 +144,10 @@
         <div class="toolbar-left">
           <div class="view-switcher" role="tablist" aria-label="Main views">
             <button class="view-tab active" data-view="cards" role="tab" aria-selected="true" type="button">
-              Website Cards
+              Sites
             </button>
             <button class="view-tab" data-view="incidents" role="tab" aria-selected="false" type="button">
-              Issue &amp; Incident Feed
+              Incidents
               <span id="incidentCountBadge" class="pill-count">0</span>
             </button>
           </div>
@@ -155,8 +155,8 @@
           <div class="filter-pills" id="statusFilterPills">
             <button class="filter-pill active" data-filter="all" type="button">All <span id="cntAll">0</span></button>
             <button class="filter-pill" data-filter="active" type="button">Active <span id="cntActive">0</span></button>
-            <button class="filter-pill" data-filter="inactive" type="button">Not Active <span id="cntInactive">0</span></button>
-            <button class="filter-pill" data-filter="issues" type="button">Has Issues <span id="cntIssues">0</span></button>
+            <button class="filter-pill" data-filter="inactive" type="button">Down <span id="cntInactive">0</span></button>
+            <button class="filter-pill" data-filter="issues" type="button">Issues <span id="cntIssues">0</span></button>
             <button class="filter-pill" data-filter="paused" type="button">Paused <span id="cntPaused">0</span></button>
           </div>
         </div>
@@ -167,15 +167,15 @@
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
-            <input id="searchInput" type="search" placeholder="Search domain, URL, IP, issue..." autocomplete="off" />
+            <input id="searchInput" type="search" placeholder="Search domain, IP, issue..." autocomplete="off" />
           </div>
 
           <select id="sortSelect" class="select-input" aria-label="Sort websites">
             <option value="default">Sort: Default</option>
             <option value="active_first">Active First</option>
-            <option value="inactive_first">Not Active First</option>
+            <option value="inactive_first">Down First</option>
             <option value="issues_first">Most Issues</option>
-            <option value="slowest">Slowest Latency</option>
+            <option value="slowest">Slowest</option>
             <option value="ip_asc">IP Address</option>
             <option value="name_asc">Name (A–Z)</option>
           </select>
@@ -201,8 +201,8 @@
               <path d="M9 10h.01M15 10h.01M9.5 15.5a4 4 0 0 1 5 0"></path>
             </svg>
           </div>
-          <h3>No monitored websites match this filter</h3>
-          <p>Try clearing your search or status filter, or add new links from the Admin Panel.</p>
+          <h3>No matching sites</h3>
+          <p>Clear your search or filter to view all sites.</p>
           <button id="resetFiltersBtn" class="btn btn-secondary" type="button">Reset Filters</button>
         </div>
       </section>
@@ -212,8 +212,8 @@
         <div class="panel-card">
           <div class="panel-header">
             <div>
-              <h2>Live Issue &amp; Status Change Log</h2>
-              <p class="muted">Real-time record of outages, DNS failures, SSL warnings, redirects, and recoveries.</p>
+              <h2>Incident Log</h2>
+              <p class="muted">Recent outages, SSL warnings, and status changes.</p>
             </div>
           </div>
           <div id="incidentsList" class="incidents-list"></div>

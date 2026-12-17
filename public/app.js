@@ -174,7 +174,7 @@
       return {
         cardClass: 'status-degraded',
         badgeClass: 'degraded',
-        label: 'Active · Issue',
+        label: 'Issue',
         dotHtml: '<span class="status-dot"></span>'
       };
     }
@@ -182,7 +182,7 @@
       return {
         cardClass: 'status-inactive',
         badgeClass: 'inactive',
-        label: 'Not Active',
+        label: 'Down',
         dotHtml: '<span class="status-dot"></span>'
       };
     }
@@ -253,20 +253,19 @@
 
   function renderIssuesBox(site, isChecking) {
     if (site.paused) {
-      return `<div class="issues-box neutral">Monitoring paused by administrator.</div>`;
+      return `<div class="issues-box neutral">Paused</div>`;
     }
     if (site.status === 'pending' || (isChecking && !site.lastCheckedAt)) {
-      return `<div class="issues-box neutral">Running initial live diagnostic check (DNS, SSL, HTTP)...</div>`;
+      return `<div class="issues-box neutral">Checking status...</div>`;
     }
     const issues = site.issues || [];
     if (issues.length === 0 && site.status === 'active') {
-      const titleSuffix = site.pageTitle ? ` · "${escapeHtml(site.pageTitle.slice(0, 46))}"` : '';
       return `
         <div class="issues-box healthy">
           <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
             <polyline points="20 6 9 17 4 12"></polyline>
           </svg>
-          <span>No issues detected · Website reachable${titleSuffix}</span>
+          <span>Healthy</span>
         </div>
       `;
     }
@@ -383,11 +382,11 @@
     const totalActive = active + degraded;
     $('statTotal').textContent = String(sites.length);
     $('statActive').textContent = String(totalActive);
-    $('statActiveSub').textContent = degraded > 0 ? `${active} clean · ${degraded} with warnings` : 'Reachable websites';
+    $('statActiveSub').textContent = degraded > 0 ? `${active} ok · ${degraded} warn` : 'Online';
     $('statInactive').textContent = String(inactive);
     $('statIssues').textContent = String(issues);
     $('statLatency').textContent = latencyCount > 0 ? `${Math.round(latencySum / latencyCount)} ms` : '—';
-    $('statIntervalSub').textContent = `Every ${formatIntervalCalm(state.settings.checkIntervalSec)} scan`;
+    $('statIntervalSub').textContent = `Every ${formatIntervalCalm(state.settings.checkIntervalSec)}`;
 
     // Filter pill counts
     $('cntAll').textContent = String(sites.length);
@@ -491,7 +490,7 @@
                   </svg>
                 </button>` : ''}
                 <a class="btn btn-secondary btn-sm visit-link-btn" href="${escapeHtml(site.url)}" target="_blank" rel="noopener noreferrer" title="Open website in a new tab">
-                  <span>Visit Link</span>
+                  <span>Visit</span>
                   <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
                     <polyline points="15 3 21 3 21 9"></polyline>
@@ -548,7 +547,7 @@
 
             <div class="heartbeat-wrap">
               <div class="heartbeat-header">
-                <span>Live Status History (last 20 checks)</span>
+                <span>History</span>
                 <span>${site.recentChecks ? site.recentChecks.length : 0} checks</span>
               </div>
               <div class="heartbeat-bars">
@@ -612,12 +611,12 @@
     const scanBtn = $('scanAllBtn');
     const intervalText = formatIntervalCalm(state.settings.checkIntervalSec);
     if (state.scheduler.isScanningAll) {
-      $('nextScanText').textContent = 'Refreshing quietly...';
+      $('nextScanText').textContent = 'Checking...';
       if (scanBtn) scanBtn.disabled = true;
       return;
     }
     if (scanBtn) scanBtn.disabled = false;
-    $('nextScanText').textContent = `Auto-check every ${intervalText}`;
+    $('nextScanText').textContent = `Every ${intervalText}`;
   }
 
   // Detail modal with SVG latency sparkline
