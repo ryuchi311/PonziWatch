@@ -489,12 +489,23 @@ function getClientVoteHashes(req, bodyDeviceId = '') {
     });
   }
 
-  // Single site routes: /api/sites/:id, /api/sites/:id/check, /api/sites/:id/logo, /api/sites/:id/vote
-  const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo|\/vote)?$/);
+  // Single site routes: /api/sites/:id, /api/sites/:id/check, /api/sites/:id/logo, /api/sites/:id/vote, /api/sites/:id/report
+  const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo|\/vote|\/report)?$/);
   if (siteMatch) {
     const siteId = Number(siteMatch[1]);
     const subAction = siteMatch[2] || '';
     const isCheckAction = subAction === '/check';
+
+    if (subAction === '/report' && method === 'POST') {
+      const allowed = new Set(['paying', 'withdrawal_error', 'maintenance', 'slow', 'scam']);
+      const body = await readJsonBody(req);
+      const reason = String(body.reason || '').trim();
+      if (!allowed.has(reason)) return sendJson(res, 400, { error: 'Invalid report option' });
+      const { deviceId, ipHash, deviceHash } = getClientVoteHashes(req, body.deviceId);
+      const result = db.toggleReport(siteId, reason, ipHash, deviceHash);
+      const cookie = `psl_device=${encodeURIComponent(deviceId)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${365 * 24 * 60 * 60}`;
+      return sendJson(res, 200, { ok: true, siteId, reason, ...result }, { 'Set-Cookie': cookie });
+    }
 
     if (subAction === '/vote' && method === 'POST') {
       const body = await readJsonBody(req);

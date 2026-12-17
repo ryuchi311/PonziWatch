@@ -242,6 +242,36 @@
     return { text: `HTTP ${site.httpStatus}`, cls: 'err' };
   }
 
+  const REPORT_OPTIONS = [
+    { key: 'paying', label: 'Paying', tone: 'ok' },
+    { key: 'withdrawal_error', label: 'Withdrawal Error', tone: 'err' },
+    { key: 'maintenance', label: 'Maintenance', tone: 'warn' },
+    { key: 'slow', label: 'Slow', tone: 'warn' },
+    { key: 'scam', label: 'Scam', tone: 'err' }
+  ];
+
+  function renderReportPills(site) {
+    const counts = site.reports?.counts || {};
+    const selected = new Set(site.reports?.userReports || []);
+    return REPORT_OPTIONS.map((opt) => {
+      const cnt = counts[opt.key] || 0;
+      const isSelected = selected.has(opt.key);
+      return `
+        <button
+          class="report-pill tone-${opt.tone}${isSelected ? ' selected' : ''}"
+          data-action="report"
+          data-reason="${opt.key}"
+          data-id="${site.id}"
+          type="button"
+          title="Click to report or unselect (re-choosable anytime)"
+        >
+          <span>${opt.label}</span>
+          ${cnt > 0 ? `<span class="report-count">${cnt}</span>` : ''}
+        </button>
+      `;
+    }).join('');
+  }
+
   function renderHeartbeatBars(site) {
     const checks = site.recentChecks || [];
     const totalSlots = 20;
@@ -570,6 +600,11 @@
             </div>
 
             ${renderIssuesBox(site, isChecking)}
+
+            <div class="report-strip">
+              <div class="report-strip-label">User Reports</div>
+              <div class="report-pills">${renderReportPills(site)}</div>
+            </div>
 
             ${site.notes ? `<div class="card-notes" title="${escapeHtml(site.notes)}">${escapeHtml(site.notes)}</div>` : ''}
           </div>
@@ -1379,6 +1414,24 @@
           showToast('URL copied to clipboard', 'success');
         } catch {
           showToast('Unable to copy URL', 'error');
+        }
+        return;
+      }
+
+      if (action === 'report') {
+        const reason = btn.dataset.reason;
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/sites/${id}/report`, {
+            method: 'POST',
+            body: JSON.stringify({ reason, deviceId: getDeviceId() })
+          });
+          const site = state.sites.find((s) => s.id === id);
+          if (site && res.reports) site.reports = res.reports;
+          renderCards();
+        } catch (err) {
+          showToast(err.message, 'warning');
+          btn.disabled = false;
         }
         return;
       }

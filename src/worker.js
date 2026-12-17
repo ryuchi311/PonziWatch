@@ -427,6 +427,16 @@ async function ensureSchema(env) {
       created_at TEXT NOT NULL,
       UNIQUE(site_id, ip_hash),
       UNIQUE(site_id, device_hash)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS site_reports (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      site_id INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      ip_hash TEXT NOT NULL,
+      device_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(site_id, reason, ip_hash),
+      UNIQUE(site_id, reason, device_hash)
     )`)
   ]);
 
@@ -532,7 +542,33 @@ async function getVoteMap(db, ipHash, deviceHash) {
   return map;
 }
 
-async function getAllSites(db, voteMap = {}) {
+const ALLOWED_REPORT_REASONS = new Set(['paying', 'withdrawal_error', 'maintenance', 'slow', 'scam']);
+
+async function getReportMap(db, ipHash, deviceHash) {
+  const { results: counts } = await db
+    .prepare('SELECT site_id, reason, COUNT(*) AS cnt FROM site_reports GROUP BY site_id, reason')
+    .all();
+  const map = {};
+  for (const r of counts) {
+    if (!map[r.site_id]) map[r.site_id] = { counts: {}, userReports: [] };
+    map[r.site_id].counts[r.reason] = Number(r.cnt || 0);
+  }
+  if (ipHash || deviceHash) {
+    const { results: mine } = await db
+      .prepare('SELECT DISTINCT site_id, reason FROM site_reports WHERE ip_hash = ? OR device_hash = ?')
+      .bind(ipHash || '', deviceHash || '')
+      .all();
+    for (const r of mine) {
+      if (!map[r.site_id]) map[r.site_id] = { counts: {}, userReports: [] };
+      if (!map[r.site_id].userReports.includes(r.reason)) {
+        map[r.site_id].userReports.push(r.reason);
+      }
+    }
+  }
+  return map;
+}
+
+async function getAllSites(db, voteMap = {}, reportMap = {}) {
   const { results: rows } = await db.prepare('SELECT * FROM sites ORDER BY id ASC').all();
   const sites = [];
   for (const row of rows) {
@@ -543,6 +579,7 @@ async function getAllSites(db, voteMap = {}) {
     const hydrated = hydrateSite(row, checks);
     const v = voteMap[row.id] || { up: 0, down: 0, userVote: null };
     hydrated.votes = v;
+    hydrated.reports = reportMap[row.id] || { counts: {}, userReports: [] };
     sites.push(hydrated);
   }
   return sites;
@@ -706,10 +743,13 @@ export default {
       const clientDevice = request.headers.get('X-Device-Id') || getCookie(request, 'psl_device') || '';
       const ipHash = await sha256Hex(`ip:${clientIp}`);
       const deviceHash = clientDevice ? await sha256Hex(`dev:${clientDevice}`) : '';
-      const voteMap = await getVoteMap(db, ipHash, deviceHash);
+      const [voteMap, reportMap] = await Promise.all([
+        getVoteMap(db, ipHash, deviceHash),
+        getReportMap(db, ipHash, deviceHash)
+      ]);
 
       const [sites, settings, session, incRes] = await Promise.all([
-        getAllSites(db, voteMap),
+        getAllSites(db, voteMap, reportMap),
         getPublicSettings(db),
         getAuthSession(request, db),
         db.prepare('SELECT * FROM incidents ORDER BY id DESC LIMIT 40').all()
@@ -892,11 +932,50 @@ export default {
       return jsonRes({ settings, scheduler: { isScanningAll: false, checkingSiteIds: [], intervalSec: settings.checkIntervalSec, nextScanAt: null } });
     }
 
-    const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo|\/vote)?$/);
+    const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo|\/vote|\/report)?$/);
     if (siteMatch) {
       const siteId = Number(siteMatch[1]);
       const subAction = siteMatch[2] || '';
       const isCheck = subAction === '/check';
+
+      if (subAction === '/report' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const reason = String(body.reason || '').trim();
+        if (!ALLOWED_REPORT_REASONS.has(reason)) {
+          return jsonRes({ error: 'Invalid report option' }, 400);
+        }
+
+        const clientIp = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+        let deviceId = String(body.deviceId || request.headers.get('X-Device-Id') || getCookie(request, 'psl_device') || '').trim();
+        if (!deviceId || deviceId.length < 8) deviceId = randomTokenHex(16);
+
+        const ipHash = await sha256Hex(`ip:${clientIp}`);
+        const deviceHash = await sha256Hex(`dev:${deviceId}`);
+
+        const existing = await db
+          .prepare('SELECT id FROM site_reports WHERE site_id = ? AND reason = ? AND (ip_hash = ? OR device_hash = ?)')
+          .bind(siteId, reason, ipHash, deviceHash)
+          .first();
+
+        let active = false;
+        if (existing) {
+          await db
+            .prepare('DELETE FROM site_reports WHERE site_id = ? AND reason = ? AND (ip_hash = ? OR device_hash = ?)')
+            .bind(siteId, reason, ipHash, deviceHash)
+            .run();
+          active = false;
+        } else {
+          await db
+            .prepare('INSERT INTO site_reports (site_id, reason, ip_hash, device_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+            .bind(siteId, reason, ipHash, deviceHash, new Date().toISOString())
+            .run();
+          active = true;
+        }
+
+        const rMap = await getReportMap(db, ipHash, deviceHash);
+        const cookie = `psl_device=${encodeURIComponent(deviceId)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${365 * 24 * 60 * 60}`;
+        return jsonRes({ ok: true, siteId, reason, active, reports: rMap[siteId] || { counts: {}, userReports: [] } }, 200, { 'Set-Cookie': cookie });
+      }
 
       if (subAction === '/vote' && method === 'POST') {
         const body = await request.json().catch(() => ({}));

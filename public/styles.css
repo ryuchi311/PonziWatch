@@ -1168,6 +1168,75 @@ button.kpi-card:hover {
   opacity: 1;
 }
 
+/* Multi-choice User Report Pills */
+.report-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.report-strip-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.report-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.report-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.report-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.report-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  color: var(--text);
+}
+
+.report-pill.tone-ok.selected {
+  background: var(--green-bg);
+  border-color: var(--green-border);
+  color: var(--green);
+}
+
+.report-pill.tone-warn.selected {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber);
+}
+
+.report-pill.tone-err.selected {
+  background: var(--red-bg);
+  border-color: var(--red-border);
+  color: var(--red);
+}
+
 /* Compact Mode adjustments */
 .cards-grid.compact .card-body {
   padding: 14px 14px 11px;

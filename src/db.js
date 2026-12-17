@@ -190,6 +190,18 @@ class MonitorDB {
         UNIQUE(site_id, device_hash),
         FOREIGN KEY (site_id) REFERENCES sites(id) ON DELETE CASCADE
       );
+
+      CREATE TABLE IF NOT EXISTS site_reports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        site_id INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        ip_hash TEXT NOT NULL,
+        device_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(site_id, reason, ip_hash),
+        UNIQUE(site_id, reason, device_hash),
+        FOREIGN KEY (site_id) REFERENCES sites(id) ON DELETE CASCADE
+      );
     `);
 
     // Safe migration for existing databases
@@ -476,9 +488,50 @@ class MonitorDB {
     return this.getVoteMap(ipHash, deviceHash)[siteId] || { up: 0, down: 0, userVote: vote };
   }
 
+  getReportMap(ipHash = '', deviceHash = '') {
+    const counts = this.db.prepare(
+      'SELECT site_id, reason, COUNT(*) AS cnt FROM site_reports GROUP BY site_id, reason'
+    ).all();
+    const map = {};
+    for (const r of counts) {
+      if (!map[r.site_id]) map[r.site_id] = { counts: {}, userReports: [] };
+      map[r.site_id].counts[r.reason] = Number(r.cnt || 0);
+    }
+    if (ipHash || deviceHash) {
+      const mine = this.db.prepare('SELECT DISTINCT site_id, reason FROM site_reports WHERE ip_hash = ? OR device_hash = ?').all(ipHash, deviceHash);
+      for (const r of mine) {
+        if (!map[r.site_id]) map[r.site_id] = { counts: {}, userReports: [] };
+        if (!map[r.site_id].userReports.includes(r.reason)) {
+          map[r.site_id].userReports.push(r.reason);
+        }
+      }
+    }
+    return map;
+  }
+
+  toggleReport(siteId, reason, ipHash, deviceHash) {
+    const existing = this.db.prepare(
+      'SELECT id FROM site_reports WHERE site_id = ? AND reason = ? AND (ip_hash = ? OR device_hash = ?)'
+    ).get(siteId, reason, ipHash, deviceHash);
+    let active = false;
+    if (existing) {
+      this.db.prepare(
+        'DELETE FROM site_reports WHERE site_id = ? AND reason = ? AND (ip_hash = ? OR device_hash = ?)'
+      ).run(siteId, reason, ipHash, deviceHash);
+      active = false;
+    } else {
+      this.db.prepare(
+        'INSERT INTO site_reports (site_id, reason, ip_hash, device_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+      ).run(siteId, reason, ipHash, deviceHash, new Date().toISOString());
+      active = true;
+    }
+    return { active, reports: this.getReportMap(ipHash, deviceHash)[siteId] || { counts: {}, userReports: [] } };
+  }
+
   getAllSites(ipHash = '', deviceHash = '') {
     const rows = this.db.prepare('SELECT * FROM sites ORDER BY id ASC').all();
     const voteMap = this.getVoteMap(ipHash, deviceHash);
+    const reportMap = this.getReportMap(ipHash, deviceHash);
     const checksStmt = this.db.prepare(
       'SELECT id, status, is_active, http_status, response_time_ms, error_summary, checked_at FROM checks WHERE site_id = ? ORDER BY id DESC LIMIT 25'
     );
@@ -486,6 +539,7 @@ class MonitorDB {
       const checks = checksStmt.all(row.id);
       const hydrated = this._hydrateSite(row, checks);
       hydrated.votes = voteMap[row.id] || { up: 0, down: 0, userVote: null };
+      hydrated.reports = reportMap[row.id] || { counts: {}, userReports: [] };
       return hydrated;
     });
   }
