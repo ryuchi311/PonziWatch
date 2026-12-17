@@ -425,7 +425,8 @@
         site.uptimePct === null || site.uptimePct === undefined ? '' :
         site.uptimePct >= 90 ? 'ok' : site.uptimePct >= 50 ? 'warn' : 'err';
       const monogram = (site.name || site.hostname || '?').slice(0, 2).toUpperCase();
-      const logoUrl = `/api/sites/${site.id}/logo`;
+      const logoVer = site.updatedAt ? `?v=${encodeURIComponent(site.updatedAt)}` : '';
+      const logoUrl = `/api/sites/${site.id}/logo${logoVer}`;
       const regInfo = formatDomainReg(site.domainRegisteredAt);
 
       const adminButtons = isAdmin ? `
@@ -1246,6 +1247,71 @@
       }
     });
 
+    // Resize uploaded icon/logo to max 128x128 data URL
+    let pendingCustomLogo = undefined; // undefined = unchanged, null = clear, string = new data URL
+
+    function resizeImageToDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        if (file.type === 'image/svg+xml' || file.type === 'image/x-icon') {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('Failed to read image'));
+          reader.readAsDataURL(file);
+          return;
+        }
+        const img = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          const maxDim = 128;
+          let w = img.width || maxDim;
+          let h = img.height || maxDim;
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * ratio));
+            h = Math.max(1, Math.round(h * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error('Unsupported image format'));
+        };
+        img.src = objectUrl;
+      });
+    }
+
+    $('editLogoFile')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const dataUrl = await resizeImageToDataUrl(file);
+        pendingCustomLogo = dataUrl;
+        if ($('editLogoPreview')) {
+          $('editLogoPreview').src = dataUrl;
+          $('editLogoPreview').classList.remove('hidden');
+        }
+        $('editLogoClearBtn')?.classList.remove('hidden');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('editLogoClearBtn')?.addEventListener('click', () => {
+      pendingCustomLogo = null;
+      if ($('editLogoFile')) $('editLogoFile').value = '';
+      if ($('editLogoPreview')) {
+        $('editLogoPreview').src = '';
+        $('editLogoPreview').classList.add('hidden');
+      }
+      $('editLogoClearBtn')?.classList.add('hidden');
+    });
+
     // Submit Edit Site
     $('editSiteForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1253,16 +1319,21 @@
       $('editSubmitBtn').disabled = true;
       const id = Number($('editSiteId').value);
       try {
+        const payload = {
+          url: $('editUrl').value.trim(),
+          name: $('editName').value.trim(),
+          category: $('editCategory').value,
+          notes: $('editNotes').value.trim(),
+          paused: $('editPaused').checked
+        };
+        if (pendingCustomLogo !== undefined) {
+          payload.customLogo = pendingCustomLogo;
+        }
         const res = await api(`/api/sites/${id}`, {
           method: 'PATCH',
-          body: JSON.stringify({
-            url: $('editUrl').value.trim(),
-            name: $('editName').value.trim(),
-            category: $('editCategory').value,
-            notes: $('editNotes').value.trim(),
-            paused: $('editPaused').checked
-          })
+          body: JSON.stringify(payload)
         });
+        pendingCustomLogo = undefined;
         upsertSite(res.site);
         closeModal('editModal');
         renderAll();
@@ -1332,6 +1403,19 @@
         catSelect.value = site.category;
         $('editNotes').value = site.notes || '';
         $('editPaused').checked = Boolean(site.paused);
+        pendingCustomLogo = undefined;
+        if ($('editLogoFile')) $('editLogoFile').value = '';
+        if ($('editLogoPreview')) {
+          if (site.hasCustomLogo) {
+            $('editLogoPreview').src = `/api/sites/${site.id}/logo?v=${encodeURIComponent(site.updatedAt || '')}`;
+            $('editLogoPreview').classList.remove('hidden');
+            $('editLogoClearBtn')?.classList.remove('hidden');
+          } else {
+            $('editLogoPreview').src = '';
+            $('editLogoPreview').classList.add('hidden');
+            $('editLogoClearBtn')?.classList.add('hidden');
+          }
+        }
         openModal('editModal');
         return;
       }

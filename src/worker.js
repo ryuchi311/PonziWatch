@@ -419,6 +419,9 @@ async function ensureSchema(env) {
   try {
     await db.prepare('ALTER TABLE sites ADD COLUMN logo_url TEXT').run();
   } catch {}
+  try {
+    await db.prepare('ALTER TABLE sites ADD COLUMN custom_logo TEXT').run();
+  } catch {}
 
   const seeded = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('seeded').first();
   if (!seeded) {
@@ -473,6 +476,7 @@ function hydrateSite(row, recentChecks = []) {
     sslDaysRemaining: row.ssl_days_remaining,
     domainRegisteredAt: row.domain_registered_at,
     logoUrl: row.logo_url || null,
+    hasCustomLogo: Boolean(row.custom_logo),
     issues,
     lastError: row.last_error,
     lastCheckedAt: row.last_checked_at,
@@ -850,12 +854,31 @@ export default {
       const isCheck = subAction === '/check';
 
       if (subAction === '/logo' && method === 'GET') {
-        const site = await getSiteById(db, siteId);
-        if (!site) return new Response(null, { status: 404 });
+        const rawRow = await db.prepare('SELECT url, final_url, logo_url, custom_logo FROM sites WHERE id = ?').bind(siteId).first();
+        if (!rawRow) return new Response(null, { status: 404 });
+
+        // Serve admin-uploaded custom logo first if present
+        if (rawRow.custom_logo && rawRow.custom_logo.startsWith('data:image/')) {
+          const match = rawRow.custom_logo.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+          if (match) {
+            const binary = atob(match[2]);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            return new Response(bytes, {
+              status: 200,
+              headers: {
+                'Content-Type': match[1],
+                'Cache-Control': 'public, max-age=86400',
+                'X-Content-Type-Options': 'nosniff'
+              }
+            });
+          }
+        }
+
         const candidates = [];
-        if (site.logoUrl) candidates.push(site.logoUrl);
+        if (rawRow.logo_url) candidates.push(rawRow.logo_url);
         try {
-          const origin = new URL(site.finalUrl || site.url).origin;
+          const origin = new URL(rawRow.final_url || rawRow.url).origin;
           const fav = `${origin}/favicon.ico`;
           if (!candidates.includes(fav)) candidates.push(fav);
         } catch {}
@@ -918,17 +941,29 @@ export default {
         if (!prev) return jsonRes({ error: 'Site not found' }, 404);
         const body = await request.json().catch(() => ({}));
         const norm = body.url !== undefined ? normalizeUrlInput(body.url) : { url: prev.url, hostname: prev.hostname };
-        await db.prepare(
-          'UPDATE sites SET name = ?, url = ?, hostname = ?, category = ?, notes = ?, paused = ?, updated_at = ? WHERE id = ?'
-        ).bind(
+        let customLogoSql = '';
+        const params = [
           body.name !== undefined ? String(body.name).trim() || deriveNameFromHost(norm.hostname) : prev.name,
           norm.url, norm.hostname,
           body.category !== undefined ? String(body.category).trim() : prev.category,
           body.notes !== undefined ? String(body.notes).trim() : prev.notes,
           body.paused !== undefined ? (body.paused ? 1 : 0) : (prev.paused ? 1 : 0),
-          new Date().toISOString(),
-          siteId
-        ).run();
+          new Date().toISOString()
+        ];
+        if (body.customLogo !== undefined) {
+          if (body.customLogo === null || body.customLogo === '') {
+            customLogoSql = ', custom_logo = NULL';
+          } else if (typeof body.customLogo === 'string' && body.customLogo.startsWith('data:image/') && body.customLogo.length <= 200000) {
+            customLogoSql = ', custom_logo = ?';
+            params.push(body.customLogo);
+          } else {
+            return jsonRes({ error: 'Invalid logo image (must be an image under 150 KB)' }, 400);
+          }
+        }
+        params.push(siteId);
+        await db.prepare(
+          `UPDATE sites SET name = ?, url = ?, hostname = ?, category = ?, notes = ?, paused = ?, updated_at = ?${customLogoSql} WHERE id = ?`
+        ).bind(...params).run();
         const updated = await getSiteById(db, siteId);
         return jsonRes({ site: updated });
       }

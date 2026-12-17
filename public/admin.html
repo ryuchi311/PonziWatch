@@ -342,6 +342,15 @@
           </div>
         </div>
         <div class="form-group">
+          <label for="editLogoFile">Custom Icon / Logo (optional fallback)</label>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <img id="editLogoPreview" src="" alt="" class="hidden" style="width:36px;height:36px;border-radius:8px;object-fit:contain;background:var(--bg-subtle);border:1px solid var(--border);padding:3px;" />
+            <input id="editLogoFile" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/x-icon" style="flex:1;min-width:180px;" />
+            <button id="editLogoClearBtn" class="btn btn-ghost btn-sm hidden" type="button">Reset Auto</button>
+          </div>
+          <small class="field-hint">Upload an icon if auto-detection fails (auto-resized to 128×128).</small>
+        </div>
+        <div class="form-group">
           <label for="editNotes">Admin Notes</label>
           <textarea id="editNotes" rows="3"></textarea>
         </div>

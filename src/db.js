@@ -187,6 +187,9 @@ class MonitorDB {
     try {
       this.db.exec('ALTER TABLE sites ADD COLUMN logo_url TEXT;');
     } catch {}
+    try {
+      this.db.exec('ALTER TABLE sites ADD COLUMN custom_logo TEXT;');
+    } catch {}
   }
 
   _initDefaults() {
@@ -313,7 +316,7 @@ class MonitorDB {
     return this.getSiteById(Number(res.lastInsertRowid));
   }
 
-  updateSite(id, { name, url, category, notes, paused }) {
+  updateSite(id, { name, url, category, notes, paused, customLogo }) {
     const existing = this.getSiteById(id);
     if (!existing) return null;
 
@@ -337,11 +340,20 @@ class MonitorDB {
     const nextPaused = paused !== undefined ? (paused ? 1 : 0) : (existing.paused ? 1 : 0);
     const now = new Date().toISOString();
 
-    this.db.prepare(`
-      UPDATE sites
-      SET name = ?, url = ?, hostname = ?, category = ?, notes = ?, paused = ?, updated_at = ?
-      WHERE id = ?
-    `).run(nextName, nextUrl, nextHostname, nextCategory, nextNotes, nextPaused, now, id);
+    if (customLogo !== undefined) {
+      const val = (customLogo === null || customLogo === '') ? null : String(customLogo);
+      this.db.prepare(`
+        UPDATE sites
+        SET name = ?, url = ?, hostname = ?, category = ?, notes = ?, paused = ?, custom_logo = ?, updated_at = ?
+        WHERE id = ?
+      `).run(nextName, nextUrl, nextHostname, nextCategory, nextNotes, nextPaused, val, now, id);
+    } else {
+      this.db.prepare(`
+        UPDATE sites
+        SET name = ?, url = ?, hostname = ?, category = ?, notes = ?, paused = ?, updated_at = ?
+        WHERE id = ?
+      `).run(nextName, nextUrl, nextHostname, nextCategory, nextNotes, nextPaused, now, id);
+    }
 
     return this.getSiteById(id);
   }
@@ -389,6 +401,7 @@ class MonitorDB {
       sslDaysRemaining: row.ssl_days_remaining,
       domainRegisteredAt: row.domain_registered_at,
       logoUrl: row.logo_url || null,
+      hasCustomLogo: Boolean(row.custom_logo),
       issues,
       lastError: row.last_error,
       lastCheckedAt: row.last_checked_at,

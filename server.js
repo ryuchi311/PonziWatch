@@ -474,14 +474,27 @@ async function handleApi(req, res, urlObj) {
     const isCheckAction = subAction === '/check';
 
     if (subAction === '/logo' && method === 'GET') {
-      const site = db.getSiteById(siteId);
-      if (!site) {
+      const row = db.db.prepare('SELECT hostname, logo_url, custom_logo FROM sites WHERE id = ?').get(siteId);
+      if (!row) {
         res.writeHead(404);
         res.end();
         return;
       }
-      const fallbackUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(site.hostname)}&sz=64`;
-      res.writeHead(302, { Location: site.logoUrl || fallbackUrl, 'Cache-Control': 'public, max-age=3600' });
+      if (row.custom_logo && row.custom_logo.startsWith('data:image/')) {
+        const match = row.custom_logo.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+        if (match) {
+          const buf = Buffer.from(match[2], 'base64');
+          res.writeHead(200, {
+            'Content-Type': match[1],
+            'Cache-Control': 'public, max-age=86400',
+            'X-Content-Type-Options': 'nosniff'
+          });
+          res.end(buf);
+          return;
+        }
+      }
+      const fallbackUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(row.hostname)}&sz=64`;
+      res.writeHead(302, { Location: row.logo_url || fallbackUrl, 'Cache-Control': 'public, max-age=3600' });
       res.end();
       return;
     }
@@ -515,7 +528,8 @@ async function handleApi(req, res, urlObj) {
           url: body.url,
           category: body.category,
           notes: body.notes,
-          paused: body.paused
+          paused: body.paused,
+          customLogo: body.customLogo
         });
         broadcast('site_updated', { site: updated, summary: db.getSummaryStats() });
         const urlChanged = body.url !== undefined && updated.url !== prev.url;
