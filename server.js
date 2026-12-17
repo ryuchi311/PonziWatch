@@ -466,11 +466,25 @@ async function handleApi(req, res, urlObj) {
     });
   }
 
-  // Single site routes: /api/sites/:id and /api/sites/:id/check
-  const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check)?$/);
+  // Single site routes: /api/sites/:id, /api/sites/:id/check, /api/sites/:id/logo
+  const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo)?$/);
   if (siteMatch) {
     const siteId = Number(siteMatch[1]);
-    const isCheckAction = Boolean(siteMatch[2]);
+    const subAction = siteMatch[2] || '';
+    const isCheckAction = subAction === '/check';
+
+    if (subAction === '/logo' && method === 'GET') {
+      const site = db.getSiteById(siteId);
+      if (!site) {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      const fallbackUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(site.hostname)}&sz=64`;
+      res.writeHead(302, { Location: site.logoUrl || fallbackUrl, 'Cache-Control': 'public, max-age=3600' });
+      res.end();
+      return;
+    }
 
     if (isCheckAction && method === 'POST') {
       if (!requireAdmin(req, res)) return;

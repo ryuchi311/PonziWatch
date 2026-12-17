@@ -91,6 +91,38 @@ function extractRootDomain(hostname) {
   return parts.slice(-2).join('.');
 }
 
+function extractLogoUrl(html, baseUrl) {
+  let origin;
+  try {
+    origin = new URL(baseUrl).origin;
+  } catch {
+    return null;
+  }
+  if (html) {
+    const clean = html.replace(/<!--[\s\S]*?-->/g, '');
+    const linkMatches = clean.match(/<link\b[^>]*>/gi) || [];
+    const candidates = [];
+    for (const tag of linkMatches) {
+      const relMatch = tag.match(/\brel\s*=\s*["']([^"']+)["']/i);
+      const hrefMatch = tag.match(/\bhref\s*=\s*["']([^"']+)["']/i);
+      if (!relMatch || !hrefMatch) continue;
+      const rel = relMatch[1].toLowerCase();
+      const href = hrefMatch[1].trim();
+      if (!href || href.startsWith('data:')) continue;
+      if (rel.includes('apple-touch-icon')) candidates.push({ priority: 1, href });
+      else if (rel.includes('icon')) candidates.push({ priority: 2, href });
+    }
+    candidates.sort((a, b) => a.priority - b.priority);
+    for (const c of candidates) {
+      try {
+        const resolved = new URL(c.href, baseUrl);
+        if (resolved.protocol === 'http:' || resolved.protocol === 'https:') return resolved.href;
+      } catch {}
+    }
+  }
+  return `${origin}/favicon.ico`;
+}
+
 function extractHtmlTitle(html) {
   if (!html) return null;
   const withoutComments = html.replace(/<!--[\s\S]*?-->/g, '');
@@ -671,6 +703,7 @@ async function checkWebsite(url, { timeoutMs = 10000 } = {}) {
   const headers = finalResponse.headers || {};
   const serverHeader = headers.server ? String(headers.server).slice(0, 80) : null;
   const pageTitle = extractHtmlTitle(finalResponse.body);
+  const logoUrl = extractLogoUrl(finalResponse.body, currentUrl);
 
   // Check SSL expiry warnings if not already flagged
   if (sslInfo && sslInfo.checked) {
@@ -805,6 +838,7 @@ async function checkWebsite(url, { timeoutMs = 10000 } = {}) {
     resolvedIp,
     finalUrl: currentUrl,
     pageTitle,
+    logoUrl,
     serverHeader,
     sslValid: sslInfo ? sslInfo.valid : null,
     sslIssuer: sslInfo?.issuer || null,

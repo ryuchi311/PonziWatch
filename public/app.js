@@ -425,7 +425,7 @@
         site.uptimePct === null || site.uptimePct === undefined ? '' :
         site.uptimePct >= 90 ? 'ok' : site.uptimePct >= 50 ? 'warn' : 'err';
       const monogram = (site.name || site.hostname || '?').slice(0, 2).toUpperCase();
-      const logoUrl = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(site.hostname)}&sz=64`;
+      const logoUrl = `/api/sites/${site.id}/logo`;
       const regInfo = formatDomainReg(site.domainRegisteredAt);
 
       const adminButtons = isAdmin ? `

@@ -183,9 +183,10 @@ class MonitorDB {
     // Safe migration for existing databases
     try {
       this.db.exec('ALTER TABLE sites ADD COLUMN domain_registered_at TEXT;');
-    } catch {
-      // column already exists
-    }
+    } catch {}
+    try {
+      this.db.exec('ALTER TABLE sites ADD COLUMN logo_url TEXT;');
+    } catch {}
   }
 
   _initDefaults() {
@@ -387,6 +388,7 @@ class MonitorDB {
       sslExpiresAt: row.ssl_expires_at,
       sslDaysRemaining: row.ssl_days_remaining,
       domainRegisteredAt: row.domain_registered_at,
+      logoUrl: row.logo_url || null,
       issues,
       lastError: row.last_error,
       lastCheckedAt: row.last_checked_at,
@@ -507,6 +509,7 @@ class MonitorDB {
         ssl_expires_at = ?,
         ssl_days_remaining = ?,
         domain_registered_at = COALESCE(?, domain_registered_at),
+        logo_url = COALESCE(?, logo_url),
         issues_json = ?,
         last_error = ?,
         last_checked_at = ?,
@@ -527,6 +530,7 @@ class MonitorDB {
       result.sslExpiresAt ?? null,
       result.sslDaysRemaining ?? null,
       result.domainRegisteredAt ?? null,
+      result.logoUrl ?? null,
       issuesJson,
       result.errorSummary ?? null,
       now,

@@ -107,6 +107,44 @@ function extractRootDomain(hostname) {
   return parts.slice(-2).join('.');
 }
 
+function extractLogoUrl(html, baseUrl) {
+  let origin;
+  try {
+    origin = new URL(baseUrl).origin;
+  } catch {
+    return null;
+  }
+  if (html) {
+    const clean = html.replace(/<!--[\s\S]*?-->/g, '');
+    // Match <link ... rel="...icon..." ... href="..."> in either attribute order
+    const linkMatches = clean.match(/<link\b[^>]*>/gi) || [];
+    const candidates = [];
+    for (const tag of linkMatches) {
+      const relMatch = tag.match(/\brel\s*=\s*["']([^"']+)["']/i);
+      const hrefMatch = tag.match(/\bhref\s*=\s*["']([^"']+)["']/i);
+      if (!relMatch || !hrefMatch) continue;
+      const rel = relMatch[1].toLowerCase();
+      const href = hrefMatch[1].trim();
+      if (!href || href.startsWith('data:')) continue;
+      if (rel.includes('apple-touch-icon')) {
+        candidates.push({ priority: 1, href });
+      } else if (rel.includes('icon')) {
+        candidates.push({ priority: 2, href });
+      }
+    }
+    candidates.sort((a, b) => a.priority - b.priority);
+    for (const c of candidates) {
+      try {
+        const resolved = new URL(c.href, baseUrl);
+        if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
+          return resolved.href;
+        }
+      } catch {}
+    }
+  }
+  return `${origin}/favicon.ico`;
+}
+
 function extractHtmlTitle(html) {
   if (!html) return null;
   const withoutComments = html.replace(/<!--[\s\S]*?-->/g, '');
@@ -264,6 +302,7 @@ async function checkWebsite(url, timeoutMs = 10000) {
   const serverHeader = res.headers.get('server') ? res.headers.get('server').slice(0, 80) : null;
   const body = await readBoundedText(res);
   const pageTitle = extractHtmlTitle(body);
+  const logoUrl = extractLogoUrl(body, finalUrl);
   const finalParsed = new URL(finalUrl);
 
   if (initialParsed.protocol === 'http:' && finalParsed.protocol === 'https:') {
@@ -342,6 +381,7 @@ async function checkWebsite(url, timeoutMs = 10000) {
     resolvedIp: null,
     finalUrl,
     pageTitle,
+    logoUrl,
     serverHeader,
     sslValid: finalParsed.protocol === 'https:' ? true : null,
     issues,
@@ -361,7 +401,7 @@ async function ensureSchema(env) {
       category TEXT NOT NULL DEFAULT 'Suspected Ponzi', notes TEXT NOT NULL DEFAULT '', paused INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'pending', is_active INTEGER, http_status INTEGER, response_time_ms INTEGER,
       resolved_ip TEXT, final_url TEXT, page_title TEXT, server_header TEXT, ssl_valid INTEGER, ssl_issuer TEXT,
-      ssl_expires_at TEXT, ssl_days_remaining INTEGER, domain_registered_at TEXT, issues_json TEXT NOT NULL DEFAULT '[]',
+      ssl_expires_at TEXT, ssl_days_remaining INTEGER, domain_registered_at TEXT, logo_url TEXT, issues_json TEXT NOT NULL DEFAULT '[]',
       last_error TEXT, last_checked_at TEXT, last_status_change_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS checks (
@@ -374,6 +414,11 @@ async function ensureSchema(env) {
       event_type TEXT NOT NULL, severity TEXT NOT NULL, summary TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
     )`)
   ]);
+
+  // Safe migration for existing D1 databases
+  try {
+    await db.prepare('ALTER TABLE sites ADD COLUMN logo_url TEXT').run();
+  } catch {}
 
   const seeded = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('seeded').first();
   if (!seeded) {
@@ -427,6 +472,7 @@ function hydrateSite(row, recentChecks = []) {
     sslExpiresAt: row.ssl_expires_at,
     sslDaysRemaining: row.ssl_days_remaining,
     domainRegisteredAt: row.domain_registered_at,
+    logoUrl: row.logo_url || null,
     issues,
     lastError: row.last_error,
     lastCheckedAt: row.last_checked_at,
@@ -497,12 +543,13 @@ async function checkAndRecordSite(db, site) {
     db.prepare(`
       UPDATE sites SET status = ?, is_active = ?, http_status = ?, response_time_ms = ?, resolved_ip = COALESCE(?, resolved_ip), final_url = ?,
       page_title = ?, server_header = ?, ssl_valid = ?, domain_registered_at = COALESCE(?, domain_registered_at),
+      logo_url = COALESCE(?, logo_url),
       issues_json = ?, last_error = ?, last_checked_at = ?, last_status_change_at = ?, updated_at = ?
       WHERE id = ?
     `).bind(
       result.status, result.isActive ? 1 : 0, result.httpStatus, result.responseTimeMs, resolvedIp, result.finalUrl,
       result.pageTitle, result.serverHeader, result.sslValid === null ? null : (result.sslValid ? 1 : 0),
-      regDate, issuesJson, result.errorSummary, now, nextChangeAt, now, site.id
+      regDate, result.logoUrl ?? null, issuesJson, result.errorSummary, now, nextChangeAt, now, site.id
     ),
     db.prepare(`
       INSERT INTO checks (site_id, status, is_active, http_status, response_time_ms, resolved_ip, final_url, page_title, ssl_valid, issues_json, error_summary, checked_at)
@@ -796,10 +843,44 @@ export default {
       return jsonRes({ settings, scheduler: { isScanningAll: false, checkingSiteIds: [], intervalSec: settings.checkIntervalSec, nextScanAt: null } });
     }
 
-    const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check)?$/);
+    const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo)?$/);
     if (siteMatch) {
       const siteId = Number(siteMatch[1]);
-      const isCheck = Boolean(siteMatch[2]);
+      const subAction = siteMatch[2] || '';
+      const isCheck = subAction === '/check';
+
+      if (subAction === '/logo' && method === 'GET') {
+        const site = await getSiteById(db, siteId);
+        if (!site) return new Response(null, { status: 404 });
+        const candidates = [];
+        if (site.logoUrl) candidates.push(site.logoUrl);
+        try {
+          const origin = new URL(site.finalUrl || site.url).origin;
+          const fav = `${origin}/favicon.ico`;
+          if (!candidates.includes(fav)) candidates.push(fav);
+        } catch {}
+        for (const iconUrl of candidates) {
+          try {
+            const imgRes = await fetch(iconUrl, {
+              redirect: 'follow',
+              headers: { 'User-Agent': USER_AGENT, Accept: 'image/*,*/*;q=0.8' },
+              signal: AbortSignal.timeout(5000)
+            });
+            const ct = (imgRes.headers.get('content-type') || '').toLowerCase();
+            if (imgRes.ok && (ct.startsWith('image/') || ct.includes('icon') || iconUrl.endsWith('.ico'))) {
+              return new Response(imgRes.body, {
+                status: 200,
+                headers: {
+                  'Content-Type': ct || 'image/x-icon',
+                  'Cache-Control': 'public, max-age=86400',
+                  'X-Content-Type-Options': 'nosniff'
+                }
+              });
+            }
+          } catch {}
+        }
+        return new Response(null, { status: 404, headers: { 'Cache-Control': 'public, max-age=3600' } });
+      }
 
       if (isCheck && method === 'POST') {
         if (!(await requireAuth())) return jsonRes({ error: 'Admin authentication required' }, 401);
