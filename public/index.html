@@ -445,6 +445,39 @@
     </div>
   </div>
 
+  <!-- Investment Warning Popup (shown on every page load & refresh) -->
+  <div id="warningModal" class="modal-backdrop warning-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="warningModalTitle">
+    <div class="modal modal-sm warning-modal">
+      <div class="modal-header warning-header">
+        <div class="warning-title-row">
+          <div class="warning-icon-box" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+          </div>
+          <h2 id="warningModalTitle">Investment Risk Warning</h2>
+        </div>
+      </div>
+      <div class="modal-body">
+        <p class="warning-lead">
+          Websites listed on <strong>PonziWatch</strong> are suspected high-risk or Ponzi-style platforms tracked for live status monitoring only.
+        </p>
+        <ul class="warning-list">
+          <li><strong>High Risk of Total Loss:</strong> Guaranteed or unusually high returns are a common sign of financial scams.</li>
+          <li><strong>Not Financial Advice:</strong> Listing a site here is not an endorsement. Always verify independently before depositing funds.</li>
+          <li><strong>Proceed at Your Own Risk:</strong> Never invest money you cannot afford to lose.</li>
+        </ul>
+        <div class="modal-footer" style="justify-content: stretch;">
+          <button id="acceptWarningBtn" class="btn btn-warning-accept" type="button" style="width: 100%;">
+            I Understand — Continue to Monitor
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 

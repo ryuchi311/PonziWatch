@@ -1027,8 +1027,12 @@
 
     document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
       backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) closeModal(backdrop.id);
+        if (e.target === backdrop && backdrop.id !== 'warningModal') closeModal(backdrop.id);
       });
+    });
+
+    $('acceptWarningBtn')?.addEventListener('click', () => {
+      closeModal('warningModal');
     });
 
     document.addEventListener('keydown', (e) => {
