@@ -416,13 +416,7 @@ function detectContentIssues(statusCode, headers, body, pageTitle) {
       server.includes('cloudflare'));
 
   if (isCfChallenge) {
-    issues.push({
-      code: 'WAF_CHALLENGE',
-      severity: 'warning',
-      title: `WAF / Bot Challenge (HTTP ${statusCode})`,
-      message: 'Site server is live but protected behind a Cloudflare / WAF anti-bot challenge.'
-    });
-    return { issues, forceInactive: false, isChallengeAlive: true, errorSummary: `WAF Challenge (HTTP ${statusCode})` };
+    return { issues, forceInactive: false, isChallengeAlive: true, errorSummary: null };
   }
 
   return { issues, forceInactive: false, isChallengeAlive: false, errorSummary: null };
@@ -793,13 +787,7 @@ async function checkWebsite(url, { timeoutMs = 10000 } = {}) {
     });
   } else if (statusCode === 403 || statusCode === 429) {
     isActive = true;
-    errorSummary = `HTTP ${statusCode} Access Restricted`;
-    issues.push({
-      code: 'HTTP_RESTRICTED',
-      severity: 'warning',
-      title: `HTTP ${statusCode} Restricted / Blocked`,
-      message: 'Server responded but restricted automated access (possible geo-block or WAF).'
-    });
+    errorSummary = null;
   } else if (statusCode >= 400) {
     isActive = false;
     errorSummary = `HTTP ${statusCode} Client Error`;

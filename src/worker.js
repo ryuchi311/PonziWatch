@@ -357,8 +357,7 @@ async function checkWebsite(url, timeoutMs = 10000) {
     issues.push({ code: 'DOMAIN_PARKED', severity: 'critical', title: errorSummary, message: 'Domain resolves to a parking or domain-for-sale page.' });
   } else if ((statusCode === 403 || statusCode === 429 || statusCode === 503) && (lowerTitle.includes('just a moment') || lowerServer.includes('cloudflare'))) {
     isActive = true;
-    errorSummary = `WAF Challenge (HTTP ${statusCode})`;
-    issues.push({ code: 'WAF_CHALLENGE', severity: 'warning', title: errorSummary, message: 'Server is live behind a WAF / anti-bot challenge.' });
+    errorSummary = null;
   } else if (statusCode >= 500) {
     isActive = false;
     errorSummary = `HTTP ${statusCode} Server Error`;
@@ -369,8 +368,7 @@ async function checkWebsite(url, timeoutMs = 10000) {
     issues.push({ code: 'HTTP_NOT_FOUND', severity: 'critical', title: errorSummary, message: 'Target endpoint no longer exists.' });
   } else if (statusCode === 403 || statusCode === 429) {
     isActive = true;
-    errorSummary = `HTTP ${statusCode} Restricted / Blocked`;
-    issues.push({ code: 'HTTP_RESTRICTED', severity: 'warning', title: errorSummary, message: 'Server responded but restricted automated access.' });
+    errorSummary = null;
   } else if (statusCode >= 400) {
     isActive = false;
     errorSummary = `HTTP ${statusCode} Error`;

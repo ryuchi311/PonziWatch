@@ -237,7 +237,7 @@
       return { text: `${site.httpStatus} OK`, cls: 'ok' };
     }
     if (site.httpStatus === 403 || site.httpStatus === 429) {
-      return { text: `${site.httpStatus} WAF`, cls: 'warn' };
+      return { text: `${site.httpStatus} WAF`, cls: 'ok' };
     }
     return { text: `HTTP ${site.httpStatus}`, cls: 'err' };
   }
@@ -303,12 +303,15 @@
     }
     const issues = site.issues || [];
     if (issues.length === 0 && site.status === 'active') {
+      const healthyLabel = (site.httpStatus === 403 || site.httpStatus === 429)
+        ? 'Active · WAF Protected'
+        : 'Healthy';
       return `
         <div class="issues-box healthy">
           <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
             <polyline points="20 6 9 17 4 12"></polyline>
           </svg>
-          <span>Healthy</span>
+          <span>${healthyLabel}</span>
         </div>
       `;
     }
