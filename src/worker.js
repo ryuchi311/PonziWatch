@@ -447,6 +447,15 @@ async function ensureSchema(env) {
   try {
     await db.prepare('ALTER TABLE sites ADD COLUMN custom_logo TEXT').run();
   } catch {}
+  try {
+    await db.prepare('ALTER TABLE sites ADD COLUMN ai_analysis TEXT').run();
+  } catch {}
+  try {
+    await db.prepare('ALTER TABLE sites ADD COLUMN ai_risk_level TEXT').run();
+  } catch {}
+  try {
+    await db.prepare('ALTER TABLE sites ADD COLUMN ai_analyzed_at TEXT').run();
+  } catch {}
 
   const seeded = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('seeded').first();
   if (!seeded) {
@@ -502,6 +511,9 @@ function hydrateSite(row, recentChecks = []) {
     domainRegisteredAt: row.domain_registered_at,
     logoUrl: row.logo_url || null,
     hasCustomLogo: Boolean(row.custom_logo),
+    aiAnalysis: row.ai_analysis || null,
+    aiRiskLevel: row.ai_risk_level || null,
+    aiAnalyzedAt: row.ai_analyzed_at || null,
     issues,
     lastError: row.last_error,
     lastCheckedAt: row.last_checked_at,
@@ -932,11 +944,123 @@ export default {
       return jsonRes({ settings, scheduler: { isScanningAll: false, checkingSiteIds: [], intervalSec: settings.checkIntervalSec, nextScanAt: null } });
     }
 
-    const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo|\/vote|\/report)?$/);
+    const siteMatch = pathname.match(/^\/api\/sites\/(\d+)(\/check|\/logo|\/vote|\/report|\/analyze)?$/);
     if (siteMatch) {
       const siteId = Number(siteMatch[1]);
       const subAction = siteMatch[2] || '';
       const isCheck = subAction === '/check';
+
+      if (subAction === '/analyze' && method === 'POST') {
+        const apiKey = env['AI-APIKEY'] || env.AI_APIKEY || env.DEEPSEEK_API_KEY || '';
+        if (!apiKey) {
+          return jsonRes({ error: 'AI-APIKEY secret is not configured in Cloudflare Settings.' }, 503);
+        }
+
+        const site = await getSiteById(db, siteId);
+        if (!site) return jsonRes({ error: 'Site not found' }, 404);
+
+        const force = searchParams.get('force') === '1';
+        const cacheAgeMs = site.aiAnalyzedAt ? Date.now() - new Date(site.aiAnalyzedAt).getTime() : Infinity;
+        if (!force && site.aiAnalysis && cacheAgeMs < 30 * 60 * 1000) {
+          return jsonRes({
+            cached: true,
+            riskLevel: site.aiRiskLevel || 'HIGH',
+            analysis: site.aiAnalysis,
+            analyzedAt: site.aiAnalyzedAt
+          });
+        }
+
+        // Gather votes, user reports, and shared-IP peers for context
+        const [voteMap, reportMap, peersRes] = await Promise.all([
+          getVoteMap(db, '', ''),
+          getReportMap(db, '', ''),
+          site.resolvedIp
+            ? db.prepare('SELECT name, hostname FROM sites WHERE resolved_ip = ? AND id != ?').bind(site.resolvedIp, siteId).all()
+            : Promise.resolve({ results: [] })
+        ]);
+
+        const votes = voteMap[siteId] || { up: 0, down: 0 };
+        const reports = reportMap[siteId]?.counts || {};
+        const peers = (peersRes.results || []).map((p) => `${p.name} (${p.hostname})`);
+
+        const regAgeDays = site.domainRegisteredAt
+          ? Math.max(0, Math.floor((Date.now() - new Date(site.domainRegisteredAt).getTime()) / (1000 * 60 * 60 * 24)))
+          : null;
+
+        const telemetry = {
+          name: site.name,
+          hostname: site.hostname,
+          category: site.category,
+          liveStatus: site.status,
+          httpStatus: site.httpStatus,
+          latencyMs: site.responseTimeMs,
+          uptimePct: site.uptimePct,
+          serverIp: site.resolvedIp || 'unknown',
+          sharedIpWithOtherWatchlistSites: peers,
+          domainRegisteredAt: site.domainRegisteredAt || 'unknown',
+          domainAgeDays: regAgeDays,
+          sslValid: site.sslValid,
+          detectedIssues: (site.issues || []).map((i) => `${i.title}: ${i.message}`),
+          communityVotes: { paying: votes.up, scam: votes.down },
+          userReports: reports
+        };
+
+        try {
+          const aiRes = await fetch('https://api.deepseek.com/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${apiKey}`
+            },
+            body: JSON.stringify({
+              model: 'deepseek-chat',
+              temperature: 0.3,
+              max_tokens: 340,
+              messages: [
+                {
+                  role: 'system',
+                  content:
+                    'You are a concise, objective cybersecurity & fraud risk analyst for PonziWatch. Given live website telemetry, domain age, server IP, technical issues, and community reports, give visitors a clear, helpful risk summary. Start your very first line with exactly one of: RISK: CRITICAL, RISK: HIGH, RISK: MEDIUM, or RISK: LOW. Then provide 3 to 4 short bullet points (- ...) explaining the key facts and one practical safety tip. Be direct, neutral, and under 140 words.'
+                },
+                {
+                  role: 'user',
+                  content: `Analyze this monitored website:\n${JSON.stringify(telemetry, null, 2)}`
+                }
+              ]
+            }),
+            signal: AbortSignal.timeout(18000)
+          });
+
+          if (!aiRes.ok) {
+            const errText = await aiRes.text().catch(() => '');
+            return jsonRes({ error: `DeepSeek API error (${aiRes.status}): ${errText.slice(0, 140)}` }, 502);
+          }
+
+          const aiJson = await aiRes.json();
+          const rawText = String(aiJson.choices?.[0]?.message?.content || '').trim();
+          if (!rawText) {
+            return jsonRes({ error: 'DeepSeek returned an empty analysis.' }, 502);
+          }
+
+          let riskLevel = 'HIGH';
+          let cleanAnalysis = rawText;
+          const riskMatch = rawText.match(/^RISK:\s*(CRITICAL|HIGH|MEDIUM|LOW)\s*\n?/i);
+          if (riskMatch) {
+            riskLevel = riskMatch[1].toUpperCase();
+            cleanAnalysis = rawText.slice(riskMatch[0].length).trim();
+          }
+
+          const now = new Date().toISOString();
+          await db
+            .prepare('UPDATE sites SET ai_analysis = ?, ai_risk_level = ?, ai_analyzed_at = ? WHERE id = ?')
+            .bind(cleanAnalysis, riskLevel, now, siteId)
+            .run();
+
+          return jsonRes({ cached: false, riskLevel, analysis: cleanAnalysis, analyzedAt: now });
+        } catch (err) {
+          return jsonRes({ error: `AI analysis failed: ${err.message}` }, 502);
+        }
+      }
 
       if (subAction === '/report' && method === 'POST') {
         const body = await request.json().catch(() => ({}));

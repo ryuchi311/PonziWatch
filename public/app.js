@@ -621,6 +621,7 @@
               </button>
             </div>
             <div class="card-actions">
+              <button class="btn btn-ai btn-sm" data-action="analyze" data-id="${site.id}" type="button" title="Run AI Risk Analyst">AI Analyst</button>
               <button class="btn btn-secondary btn-sm" data-action="inspect" data-id="${site.id}" type="button">Details</button>
               ${adminButtons}
             </div>
@@ -718,7 +719,41 @@
     `;
   }
 
-  async function openSiteDetail(siteId) {
+  function formatAiHtml(text) {
+    const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const items = lines.map((line) => {
+      const clean = line.replace(/^[-•*]\s*/, '');
+      return `<li>${escapeHtml(clean)}</li>`;
+    });
+    return `<ul class="ai-bullets">${items.join('')}</ul>`;
+  }
+
+  async function runAiAnalysis(siteId, force = false) {
+    const box = document.getElementById('aiAnalystBox');
+    if (!box) return;
+    box.innerHTML = '<div class="ai-loading">Analyzing live telemetry, DNS age, IP &amp; community reports...</div>';
+    try {
+      const res = await api(`/api/sites/${siteId}/analyze${force ? '?force=1' : ''}`, { method: 'POST' });
+      const risk = (res.riskLevel || 'HIGH').toUpperCase();
+      const riskCls = risk === 'CRITICAL' || risk === 'HIGH' ? 'err' : risk === 'MEDIUM' ? 'warn' : 'ok';
+      box.innerHTML = `
+        <div class="ai-header">
+          <div class="ai-title-row">
+            <span class="ai-spark">✦</span>
+            <strong>AI Risk Analyst</strong>
+            <span class="ai-risk-badge risk-${riskCls}">${escapeHtml(risk)} RISK</span>
+          </div>
+          <span class="ai-time">${formatRelativeTime(res.analyzedAt)}${res.cached ? ' · cached' : ''}</span>
+        </div>
+        ${formatAiHtml(res.analysis)}
+        <div class="ai-disclaimer">Generated from live telemetry &amp; community reports. Not financial advice.</div>
+      `;
+    } catch (err) {
+      box.innerHTML = `<div class="form-error">${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  async function openSiteDetail(siteId, autoAnalyze = false) {
     state.openDetailSiteId = siteId;
     openModal('detailModal');
     $('detailModalBody').innerHTML = '<div class="loading-box">Loading full diagnostics...</div>';
@@ -781,6 +816,26 @@
         : '<div class="muted" style="padding:10px 0;">No status change incidents logged yet for this site.</div>';
 
       $('detailModalBody').innerHTML = `
+        <div id="aiAnalystBox" class="ai-panel">
+          ${site.aiAnalysis ? `
+            <div class="ai-header">
+              <div class="ai-title-row">
+                <span class="ai-spark">✦</span>
+                <strong>AI Risk Analyst</strong>
+                <span class="ai-risk-badge risk-${(site.aiRiskLevel === 'LOW') ? 'ok' : (site.aiRiskLevel === 'MEDIUM') ? 'warn' : 'err'}">${escapeHtml(site.aiRiskLevel || 'HIGH')} RISK</span>
+              </div>
+              <span class="ai-time">${formatRelativeTime(site.aiAnalyzedAt)}</span>
+            </div>
+            ${formatAiHtml(site.aiAnalysis)}
+            <div class="ai-disclaimer">Generated from live telemetry &amp; community reports. Not financial advice.</div>
+          ` : `
+            <div class="ai-empty-row">
+              <span><strong>✦ AI Risk Analyst</strong> — Get an instant summary of domain age, IP, issues &amp; user reports.</span>
+              <button id="triggerAiBtn" class="btn btn-ai btn-sm" type="button">Analyze Now</button>
+            </div>
+          `}
+        </div>
+
         <div class="detail-grid">
           <div class="detail-stat">
             <div class="detail-stat-label">Monitored Link</div>
@@ -852,6 +907,14 @@
           <div class="panel-card">${siteIncidentsHtml}</div>
         </div>
       `;
+
+      const triggerBtn = document.getElementById('triggerAiBtn');
+      if (triggerBtn) {
+        triggerBtn.addEventListener('click', () => runAiAnalysis(siteId, false));
+      }
+      if (autoAnalyze) {
+        runAiAnalysis(siteId, false);
+      }
     } catch (err) {
       $('detailModalBody').innerHTML = `<div class="form-error">${escapeHtml(err.message)}</div>`;
     }
@@ -1455,8 +1518,13 @@
         return;
       }
 
+      if (action === 'analyze') {
+        openSiteDetail(id, true);
+        return;
+      }
+
       if (action === 'inspect') {
-        openSiteDetail(id);
+        openSiteDetail(id, false);
         return;
       }
 
