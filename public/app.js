@@ -12,7 +12,7 @@
     activeView: 'cards',
     statusFilter: 'all',
     searchQuery: '',
-    sortBy: 'default',
+    sortBy: 'ip_asc',
     compactGrid: false,
     openDetailSiteId: null
   };
