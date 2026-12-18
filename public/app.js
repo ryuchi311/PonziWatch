@@ -871,6 +871,22 @@
         </div>
 
         <div>
+          <div class="section-subhead" style="margin-bottom:8px;">Notes</div>
+          ${IS_ADMIN_PAGE && state.auth.authenticated ? `
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <textarea id="detailNotesInput" rows="3" placeholder="Add notes about this site..." style="width:100%;background:var(--bg-subtle);border:1px solid var(--border-strong);color:var(--text);border-radius:var(--radius-sm);padding:9px 12px;font-family:inherit;font-size:13px;">${escapeHtml(site.notes || '')}</textarea>
+              <div style="display:flex;justify-content:flex-end;">
+                <button id="saveDetailNotesBtn" class="btn btn-primary btn-sm" type="button">Save Notes</button>
+              </div>
+            </div>
+          ` : `
+            <div class="panel-card" style="padding:12px 14px;font-size:13px;color:var(--text-secondary);white-space:pre-wrap;">
+              ${site.notes ? escapeHtml(site.notes) : '<span class="muted">No notes yet.</span>'}
+            </div>
+          `}
+        </div>
+
+        <div>
           <div class="section-subhead" style="margin-bottom:8px;">Detected Issues</div>
           <div class="${site.issues?.length ? (site.status === 'inactive' ? 'issues-box critical' : 'issues-box warning') : ''}">
             ${issuesHtml}
@@ -914,6 +930,26 @@
       const triggerBtn = document.getElementById('triggerAiBtn');
       if (triggerBtn) {
         triggerBtn.addEventListener('click', () => runAiAnalysis(siteId, false));
+      }
+      const saveNotesBtn = document.getElementById('saveDetailNotesBtn');
+      if (saveNotesBtn) {
+        saveNotesBtn.addEventListener('click', async () => {
+          const notesVal = document.getElementById('detailNotesInput')?.value.trim() || '';
+          saveNotesBtn.disabled = true;
+          try {
+            const res = await api(`/api/sites/${siteId}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ notes: notesVal })
+            });
+            upsertSite(res.site);
+            renderCards();
+            showToast('Notes saved', 'success');
+          } catch (err) {
+            showToast(err.message, 'error');
+          } finally {
+            saveNotesBtn.disabled = false;
+          }
+        });
       }
       if (autoAnalyze) {
         runAiAnalysis(siteId, false);
