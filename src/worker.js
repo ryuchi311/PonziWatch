@@ -356,8 +356,9 @@ async function checkWebsite(url, timeoutMs = 10000) {
     errorSummary = 'Domain Parked / For Sale';
     issues.push({ code: 'DOMAIN_PARKED', severity: 'critical', title: errorSummary, message: 'Domain resolves to a parking or domain-for-sale page.' });
   } else if ((statusCode === 403 || statusCode === 429 || statusCode === 503) && (lowerTitle.includes('just a moment') || lowerServer.includes('cloudflare'))) {
-    isActive = true;
-    errorSummary = null;
+    isActive = false;
+    errorSummary = `Website Down / Blocked (HTTP ${statusCode})`;
+    issues.push({ code: 'WAF_CHALLENGE', severity: 'critical', title: errorSummary, message: 'Website is inaccessible behind a WAF / anti-bot challenge.' });
   } else if (statusCode >= 500) {
     isActive = false;
     errorSummary = `HTTP ${statusCode} Server Error`;
@@ -367,8 +368,9 @@ async function checkWebsite(url, timeoutMs = 10000) {
     errorSummary = `HTTP ${statusCode} Not Found`;
     issues.push({ code: 'HTTP_NOT_FOUND', severity: 'critical', title: errorSummary, message: 'Target endpoint no longer exists.' });
   } else if (statusCode === 403 || statusCode === 429) {
-    isActive = true;
-    errorSummary = null;
+    isActive = false;
+    errorSummary = `Website Down / Restricted (HTTP ${statusCode})`;
+    issues.push({ code: 'HTTP_RESTRICTED', severity: 'critical', title: errorSummary, message: `Server returned HTTP ${statusCode} — website is not accessible.` });
   } else if (statusCode >= 400) {
     isActive = false;
     errorSummary = `HTTP ${statusCode} Error`;
@@ -454,6 +456,9 @@ async function ensureSchema(env) {
   try {
     await db.prepare('ALTER TABLE sites ADD COLUMN ai_analyzed_at TEXT').run();
   } catch {}
+  try {
+    await db.prepare('ALTER TABLE sites ADD COLUMN scammed INTEGER NOT NULL DEFAULT 0').run();
+  } catch {}
 
   const seeded = await db.prepare('SELECT value FROM settings WHERE key = ?').bind('seeded').first();
   if (!seeded) {
@@ -493,6 +498,7 @@ function hydrateSite(row, recentChecks = []) {
     category: row.category,
     notes: row.notes,
     paused: Boolean(row.paused),
+    scammed: Boolean(row.scammed),
     status: row.paused ? 'paused' : row.status,
     rawStatus: row.status,
     isActive: row.is_active === null ? null : Boolean(row.is_active),
@@ -1233,6 +1239,7 @@ export default {
           body.category !== undefined ? String(body.category).trim() : prev.category,
           body.notes !== undefined ? String(body.notes).trim() : prev.notes,
           body.paused !== undefined ? (body.paused ? 1 : 0) : (prev.paused ? 1 : 0),
+          body.scammed !== undefined ? (body.scammed ? 1 : 0) : (prev.scammed ? 1 : 0),
           new Date().toISOString()
         ];
         if (body.customLogo !== undefined) {
@@ -1247,7 +1254,7 @@ export default {
         }
         params.push(siteId);
         await db.prepare(
-          `UPDATE sites SET name = ?, url = ?, hostname = ?, category = ?, notes = ?, paused = ?, updated_at = ?${customLogoSql} WHERE id = ?`
+          `UPDATE sites SET name = ?, url = ?, hostname = ?, category = ?, notes = ?, paused = ?, scammed = ?, updated_at = ?${customLogoSql} WHERE id = ?`
         ).bind(...params).run();
         const updated = await getSiteById(db, siteId);
         return jsonRes({ site: updated });

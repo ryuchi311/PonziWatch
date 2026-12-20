@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS sites (
   category TEXT NOT NULL DEFAULT 'Suspected Ponzi',
   notes TEXT NOT NULL DEFAULT '',
   paused INTEGER NOT NULL DEFAULT 0,
+  scammed INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'pending',
   is_active INTEGER,
   http_status INTEGER,

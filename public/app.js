@@ -237,7 +237,7 @@
       return { text: `${site.httpStatus} OK`, cls: 'ok' };
     }
     if (site.httpStatus === 403 || site.httpStatus === 429) {
-      return { text: `${site.httpStatus} WAF`, cls: 'ok' };
+      return { text: `HTTP ${site.httpStatus}`, cls: 'err' };
     }
     return { text: `HTTP ${site.httpStatus}`, cls: 'err' };
   }
@@ -303,15 +303,12 @@
     }
     const issues = site.issues || [];
     if (issues.length === 0 && site.status === 'active') {
-      const healthyLabel = (site.httpStatus === 403 || site.httpStatus === 429)
-        ? 'Active · WAF Protected'
-        : 'Healthy';
       return `
         <div class="issues-box healthy">
           <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
             <polyline points="20 6 9 17 4 12"></polyline>
           </svg>
-          <span>${healthyLabel}</span>
+          <span>Healthy</span>
         </div>
       `;
     }
@@ -498,7 +495,8 @@
       ` : '';
 
       return `
-        <article class="site-card ${vis.cardClass}${isChecking ? ' is-updating' : ''}" data-site-id="${site.id}">
+        <article class="site-card ${vis.cardClass}${isChecking ? ' is-updating' : ''}${site.scammed ? ' is-scammed' : ''}" data-site-id="${site.id}">
+          ${site.scammed ? '<div class="scammed-stamp" aria-label="SCAMMED"><span>SCAMMED</span></div>' : ''}
           <div class="card-body">
             <div class="card-top">
               <div class="site-identity">
@@ -1480,7 +1478,8 @@
           name: $('editName').value.trim(),
           category: $('editCategory').value,
           notes: $('editNotes').value.trim(),
-          paused: $('editPaused').checked
+          paused: $('editPaused').checked,
+          scammed: $('editScammed') ? $('editScammed').checked : false
         };
         if (pendingCustomLogo !== undefined) {
           payload.customLogo = pendingCustomLogo;
@@ -1601,6 +1600,7 @@
         catSelect.value = site.category;
         $('editNotes').value = site.notes || '';
         $('editPaused').checked = Boolean(site.paused);
+        if ($('editScammed')) $('editScammed').checked = Boolean(site.scammed);
         pendingCustomLogo = undefined;
         if ($('editLogoFile')) $('editLogoFile').value = '';
         if ($('editLogoPreview')) {

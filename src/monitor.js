@@ -416,7 +416,13 @@ function detectContentIssues(statusCode, headers, body, pageTitle) {
       server.includes('cloudflare'));
 
   if (isCfChallenge) {
-    return { issues, forceInactive: false, isChallengeAlive: true, errorSummary: null };
+    issues.push({
+      code: 'WAF_CHALLENGE',
+      severity: 'critical',
+      title: `Website Down / Blocked (HTTP ${statusCode})`,
+      message: 'Website is inaccessible behind a Cloudflare / WAF anti-bot challenge.'
+    });
+    return { issues, forceInactive: true, isChallengeAlive: false, errorSummary: `Website Down / Blocked (HTTP ${statusCode})` };
   }
 
   return { issues, forceInactive: false, isChallengeAlive: false, errorSummary: null };
@@ -786,8 +792,14 @@ async function checkWebsite(url, { timeoutMs = 10000 } = {}) {
       message: 'Target endpoint no longer exists or was taken down.'
     });
   } else if (statusCode === 403 || statusCode === 429) {
-    isActive = true;
-    errorSummary = null;
+    isActive = false;
+    errorSummary = `Website Down / Restricted (HTTP ${statusCode})`;
+    issues.push({
+      code: 'HTTP_RESTRICTED',
+      severity: 'critical',
+      title: errorSummary,
+      message: `Server returned HTTP ${statusCode} — website is not accessible.`
+    });
   } else if (statusCode >= 400) {
     isActive = false;
     errorSummary = `HTTP ${statusCode} Client Error`;
